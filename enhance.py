@@ -31,7 +31,7 @@ from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent
 CLARITY_PY = PROJECT_DIR / ".venv" / "bin" / "python"
-DEEPFILTER = PROJECT_DIR / ".venv-dfn" / "bin" / "deepFilter"
+DFN_PY = PROJECT_DIR / ".venv-dfn" / "bin" / "python"
 
 # Tuned via blind A/B testing against a commercial reference, with human and
 # AI (Gemini) listening feedback: chest warmth (160 Hz shelf, 400 Hz fill),
@@ -113,12 +113,61 @@ def model_env():
             "XDG_CACHE_HOME": str(PROJECT_DIR / "models" / "dfn-cache")}
 
 
-def run_stage(cmd):
-    """Run a model subprocess; on failure show its output, then stop."""
-    proc = subprocess.run(cmd, env=model_env(), capture_output=True, text=True)
-    if proc.returncode != 0:
-        sys.stderr.write(proc.stdout + proc.stderr)
-        sys.exit(f"stage failed: {Path(cmd[1]).name if len(cmd) > 1 else cmd[0]}")
+def fmt_secs(s):
+    s = int(s)
+    return f"{s // 60}:{s % 60:02d}"
+
+
+class Bar:
+    """One-line progress bar on a terminal; a line per 10% otherwise."""
+
+    WIDTH = 28
+
+    def __init__(self, label, estimated=False):
+        self.label, self.estimated = label, estimated
+        self.t0 = time.time()
+        self.tty = sys.stdout.isatty()
+        self.last_decile = -1
+
+    def update(self, done, total):
+        frac = done / total if total else 1.0
+        elapsed = time.time() - self.t0
+        left = elapsed / frac - elapsed if frac > 0.02 else None
+        mark = "~" if self.estimated else ""
+        eta = f"{mark}{fmt_secs(left)} left" if left is not None and frac < 1 else ""
+        fill = int(frac * self.WIDTH)
+        line = (f"{self.label:<9} [{'#' * fill}{'-' * (self.WIDTH - fill)}] "
+                f"{mark}{frac * 100:3.0f}%  {fmt_secs(elapsed)} elapsed  {eta}")
+        if self.tty:
+            print("\r" + line.ljust(78), end="", flush=True)
+        elif int(frac * 10) != self.last_decile:
+            self.last_decile = int(frac * 10)
+            print(line, flush=True)
+
+    def finish(self, note):
+        if self.tty:
+            print("\r" + " " * 78 + "\r", end="")
+        print(f"{self.label:<9} done in {fmt_secs(time.time() - self.t0)}  {note}", flush=True)
+
+
+def run_stage(cmd, label, note, estimated=False):
+    """Run a model subprocess, drawing a bar from its PROGRESS lines.
+    Anything else it prints is kept and shown only if it fails."""
+    bar = Bar(label, estimated)
+    other = []
+    proc = subprocess.Popen(cmd, env=model_env(), stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
+    for line in proc.stdout:
+        parts = line.split()
+        if len(parts) == 3 and parts[0] == "PROGRESS":
+            bar.update(int(parts[1]), int(parts[2]))
+        else:
+            other.append(line)
+    if proc.wait() != 0:
+        print()
+        sys.stderr.write("".join(other))
+        sys.exit(f"stage failed: {label}")
+    bar.finish(note)
 
 
 def clarity_stage(tmp: Path) -> Path:
@@ -127,7 +176,8 @@ def clarity_stage(tmp: Path) -> Path:
     in48 = tmp / "clarity_in.wav"
     out = tmp / "clarity_out.wav"
     to_48k_with_headroom(ARGS.input, in48, ARGS.preview)
-    run_stage([str(CLARITY_PY), str(PROJECT_DIR / "cv_runner.py"), str(in48), str(out)])
+    run_stage([str(CLARITY_PY), str(PROJECT_DIR / "cv_runner.py"), str(in48), str(out)],
+              "clarity", "(MossFormer2)")
     return out
 
 
@@ -136,10 +186,12 @@ def deepfilter_stage(src: Path, tmp: Path, preview: float | None) -> Path:
     transients, breaths and room decay intact. Returns a 44.1 kHz wav."""
     in48 = tmp / "dfn_in.wav"
     to_48k_with_headroom(src, in48, preview)
-    run_stage([str(DEEPFILTER), str(in48), "-o", str(tmp)])
+    out48 = tmp / "dfn_out.wav"
+    run_stage([str(DFN_PY), str(PROJECT_DIR / "dfn_runner.py"), str(in48), str(out48)],
+              "denoise", "(DeepFilterNet3)", estimated=True)
     out44 = tmp / "dfn_44.wav"
     # undo the -6 dB headroom
-    run_ffmpeg(["-i", str(tmp / "dfn_in_DeepFilterNet3.wav"),
+    run_ffmpeg(["-i", str(out48),
                 "-af", "volume=2.0", "-ac", "1", "-ar", "44100", str(out44)])
     return out44
 
@@ -157,15 +209,11 @@ def encode_output(src: Path, dst: Path, master: bool, preset: str = "podcast"):
     run_ffmpeg([*args, str(dst)])
 
 
-def step(label, t0):
-    print(f"{label} ({time.time() - t0:.1f}s)", flush=True)
-
-
 def main():
     args = ARGS
     if not args.input.exists():
         sys.exit(f"input not found: {args.input}")
-    if not DEEPFILTER.exists() or not CLARITY_PY.exists():
+    if not DFN_PY.exists() or not CLARITY_PY.exists():
         sys.exit("environments missing: run ./setup.sh")
     out = args.output or args.input.with_name(args.input.stem + "_studio.mp3")
 
@@ -180,13 +228,8 @@ def main():
         tmp = Path(tmp)
         src, preview = args.input, args.preview
         if not args.no_clarity:
-            t0 = time.time()
             src, preview = clarity_stage(tmp), None  # already trimmed
-            step("clarity: MossFormer2 done", t0)
-
-        t0 = time.time()
         cleaned = deepfilter_stage(src, tmp, preview)
-        step("denoise: DeepFilterNet3 done", t0)
 
         # Models can emit peaks above digital full scale; without this,
         # 16-bit/lossy encoding hard-clips them into audible crackle.
@@ -198,10 +241,14 @@ def main():
         sf.write(safe, audio, sr, subtype="FLOAT")
 
         t0 = time.time()
+        tty = sys.stdout.isatty()
+        if tty:
+            print("master    ...", end="", flush=True)
         encode_output(safe, out, master=not args.no_master, preset=args.preset)
-        step("master + encode done", t0)
+        print(f"{chr(13) if tty else ''}master    done in {fmt_secs(time.time() - t0)}"
+              "  (EQ, compression, -19 LUFS, encode)", flush=True)
 
-    print(f"wrote: {out}  ({len(audio) / sr:.1f}s audio in {time.time() - t_all:.1f}s)")
+    print(f"wrote: {out}  ({fmt_secs(len(audio) / sr)} of audio in {fmt_secs(time.time() - t_all)})")
 
 
 if __name__ == "__main__":

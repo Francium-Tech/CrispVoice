@@ -18,8 +18,10 @@ subtle robotic quality. A blind A/B on a fresh recording and the three demo
 clips was unanimous: clarity + DeepFilterNet3 + master, with nothing
 generative, sounded more like a real person doing a podcast. The generative
 stage, its GPU runner, its weights and two of the four environments were
-removed. That also made processing about 2.5x faster on the demo clips
-(28-31 s down to 11-12 s each); most of what remains is model start-up.
+removed. Together with calling DeepFilterNet directly instead of through its
+CLI (whose data-loader workers dominated start-up), a demo clip now takes
+3-4 s instead of 28-31 s, and a 20-minute recording about 2.5 minutes
+instead of over 10.
 
 ## Technical stack
 
@@ -28,7 +30,7 @@ removed. That also made processing about 2.5x faster on the demo clips
 | Runtimes / env manager | mise (Python 3.11.18, uv 0.13.13, pinned in `mise.toml`) + uv venvs | Runtimes come only from mise; uv never downloads its own Python (`UV_PYTHON_DOWNLOADS=never`). Packages live in two project venvs built on mise's interpreter; `uninstall.sh` removes them |
 | Main env | `.venv`: torch 2.15, clearvoice 0.1.2, soundfile, imageio-ffmpeg | Runs `enhance.py` and, as a subprocess, `cv_runner.py` |
 | Clarity | ClearerVoice MossFormer2_SE_48K (Apache-2.0) | Transformer speech enhancement: removes noise and reverb, sharpens words. Checkpoint (~211 MB) in `models/clearvoice/`, downloaded on first run |
-| Denoise | DeepFilterNet3 (MIT / Apache-2.0), own venv `.venv-dfn` | Phase-preserving deep filtering; keeps transients, breaths and room decay. Needs torch 2.1.2, hence its own venv |
+| Denoise | DeepFilterNet3 (MIT / Apache-2.0), own venv `.venv-dfn`, run by `dfn_runner.py` | Phase-preserving deep filtering; keeps transients, breaths and room decay. Needs torch 2.1.2, hence its own venv. The runner does exactly what the `deepFilter` CLI does (byte-identical output) minus its slow data-loader start-up |
 | Audio I/O + DSP | ffmpeg (bundled via imageio-ffmpeg) | Decode any input format, resample, apply the mastering filter chain, encode output. soundfile handles wav at the Python boundary |
 | Entry point | `./enhance` -> `enhance.py` | Shell wrapper runs Python under `nice -n 15` |
 
@@ -39,7 +41,7 @@ flowchart TD
     A["input file<br/>(mp3 / m4a / wav)"] --> P1["ffmpeg: mono, 48 kHz, -6 dB headroom"]
     P1 --> CL["clarity<br/>ClearerVoice MossFormer2_SE_48K<br/>(cv_runner.py subprocess)"]
     CL --> P2["ffmpeg: 48 kHz, -6 dB headroom"]
-    P2 --> D["DeepFilterNet3<br/>phase-preserving denoise<br/>(.venv-dfn subprocess)"]
+    P2 --> D["DeepFilterNet3<br/>phase-preserving denoise<br/>(dfn_runner.py subprocess)"]
     D --> P3["ffmpeg: undo headroom, 44.1 kHz"]
     P3 --> K["peak normalize to 0.98<br/>(prevents hard clipping)"]
     K --> F["mastering chain (ffmpeg)"]
@@ -81,6 +83,19 @@ predictors as sanity checks). Hard-won lessons:
    0.89, even after restoring ClearVoice's input normalization it omits);
    the MLX DeepFilterNet3 matched exactly. Neither ships today.
 
+## Progress reporting
+
+Each stage draws a progress bar from `PROGRESS <done> <total>` lines its
+runner prints. Rule: **progress must never change processing.**
+
+- Clarity: `cv_runner.py` counts ClearVoice's own per-window feature calls
+  (one per 4 s model window on long audio). Exact, and byte-identical output.
+- Denoise: DeepFilterNet processes the whole file in one opaque call, so its
+  bar is an estimate (marked `~`): a 10 s slice is timed first on a separate
+  model instance, and the bar advances against that speed. Splitting the file
+  into pieces would give exact progress but changes the output (-45 to
+  -73 dB depending on lead-in), so it is not done.
+
 ## Resource safety (hard requirement)
 
 The machine must stay usable while processing:
@@ -97,7 +112,8 @@ The machine must stay usable while processing:
 ```
 enhance            launcher (nice + project venv)
 enhance.py         pipeline: clarity -> DeepFilterNet3 -> peak safety -> master -> encode
-cv_runner.py       ClearerVoice MossFormer2 runner (subprocess)
+cv_runner.py       ClearerVoice MossFormer2 runner (subprocess, exact progress)
+dfn_runner.py      DeepFilterNet3 runner (subprocess, estimated progress)
 setup.sh           builds .venv and .venv-dfn on mise's Python
 uninstall.sh       deletes the entire project + prunes uv wheel cache
 mise.toml          toolchain pin: Python + uv, mise only (see README "Toolchain policy")

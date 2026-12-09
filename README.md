@@ -75,6 +75,9 @@ More options:
 ./enhance in.mp3 --no-master      # skip the mastering chain
 ```
 
+Each stage shows a progress bar with time left. A 20-minute recording takes
+about 2.5 minutes on an Apple M5.
+
 ## Design principles
 
 - **Private by default.** No network calls after setup. Ever.
