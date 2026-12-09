@@ -21,8 +21,8 @@ Both are followed by a broadcast-style mastering chain for the final polish.
 
 | Layer | Choice | Why |
 |---|---|---|
-| Package/env manager | uv (project-local) | Everything, including the Python 3.11 interpreter, lives inside this folder (`.runtime/`, `.venv/`); one `uninstall.sh` removes it all |
-| ML runtime | PyTorch 2.2.2, CPU only | numpy pinned <2 for compatibility. GPU (Apple MPS) is deliberately banned: it shares unified memory with macOS and can freeze a 16 GB machine even with memory caps |
+| Runtimes / env manager | mise (Python 3.11.18, uv 0.13.13, pinned in `mise.toml`) + uv venvs | Runtimes come only from mise; uv never downloads its own Python (`UV_PYTHON_DOWNLOADS=never`). Packages live in project venvs (`.venv`, `.venv-cv`, `.venv-dfn`, `.venv-gpu`) built on mise's interpreter; one `uninstall.sh` removes them |
+| ML runtime | PyTorch 2.2.2 on CPU (main env) | numpy pinned <2 for compatibility. Decode, blend, and mastering always run on CPU; only the Resemble Enhance model stage may use the GPU (see the GPU fast path row) |
 | Clarity front-end | ClearerVoice MossFormer2_SE_48K (own venv `.venv-cv`) | Transformer speech enhancement pre-cleans the input; feeding re-synthesis a clean signal won the blind A/B for word intelligibility. Checkpoint (~211 MB) in `models/clearvoice/` |
 | Enhancement model | Resemble Enhance (MIT) | Two-stage: UNet denoiser + latent conditional flow matching (diffusion-style) enhancer, outputs re-synthesized 44.1 kHz speech. Weights (~713 MB) in `models/enhancer_stage2/` |
 | GPU fast path | torch 2.7 MPS in isolated subprocess (`.venv-gpu`, `gpu_runner.py`) | ~4.6x faster model stage; hard memory caps + CPU fallback; chunked convs work around Metal's silent >65535-channel corruption |
@@ -37,7 +37,7 @@ flowchart TD
     A["input file<br/>(mp3 / m4a / wav)"] --> CL["clarity front-end<br/>ClearerVoice MossFormer2 SE<br/>pre-cleans for word intelligibility"]
     CL --> B["ffmpeg decode<br/>mono, 44.1 kHz, float32"]
     B --> C["chunker<br/>10 s chunks, 1 s overlap"]
-    C --> D["Resemble Enhance (CPU)<br/>generative re-synthesis<br/>(CFM, lambd 0.4, nfe 64)"]
+    C --> D["Resemble Enhance (Apple GPU, CPU fallback)<br/>generative re-synthesis<br/>(CFM, lambd 0.4, nfe 64)"]
     D --> E["merge chunks<br/>cross-correlation alignment<br/>+ crossfade"]
     CL --> H["DeepFilterNet3<br/>phase-preserving denoise<br/>of the cleaned original"]
     E --> J["texture blend<br/>75% synthesis + 25% original<br/>restores transients, breaths,<br/>room decay"]
@@ -83,13 +83,17 @@ reference. Hard-won lessons:
 
 The machine must stay usable while processing:
 
-- CPU only; the GPU path was removed from the code after MPS memory pressure
-  froze the development machine. Do not add it back.
+- The GPU is used for the model stage only, and only inside the isolated
+  `gpu_runner.py` subprocess. An early in-process MPS version froze the
+  development machine (unbounded unified memory); the current path sets hard
+  MPS watermarks (`PYTORCH_MPS_HIGH_WATERMARK_RATIO=0.5`, low 0.4) so
+  over-allocation raises a clean error, the subprocess dies, and the stage
+  reruns on CPU. Never run MPS in the main process or without those caps.
 - Model uses half the CPU cores (`--threads` to lower further), at low
   process priority (`nice 15`).
 - 10-second chunks bound peak memory (~6.6 GB RSS, ordinary swappable
   memory).
-- Per-chunk progress lines: percent, elapsed, ETA, RSS.
+- Per-chunk progress lines: percent, elapsed, ETA, and RSS (CPU) or MPS memory (GPU).
 - Default device is auto: the model stage runs on Apple GPU (isolated,
   memory-capped subprocess with CPU fallback), ~4.6x faster than CPU; an
   8.5 min file takes ~5 min. --device cpu is ~2.5x real time (~20 min).
@@ -100,7 +104,7 @@ The machine must stay usable while processing:
 enhance            launcher (nice + project venv)
 enhance.py         pipeline: decode -> chunked inference -> master -> encode
 uninstall.sh       deletes the entire project + prunes uv wheel cache
-.runtime/          Python 3.11 interpreter (uv-managed, project-local)
+mise.toml          toolchain pin: Python + uv, mise only (see README "Toolchain policy")
 .venv/             torch, resemble-enhance, bundled ffmpeg, deepspeed stub
 models/            Resemble Enhance checkpoint + hparams
 samples/           test clips and A/B tuning variants

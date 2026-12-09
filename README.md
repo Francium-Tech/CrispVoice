@@ -52,14 +52,15 @@ Three short clips, before and after (or use the players on the
 
 ## Quickstart
 
-Requires [uv](https://docs.astral.sh/uv/) and curl. Tested on macOS
-(Apple Silicon); Linux x86_64 should work. ~9 GB disk total (three model
-runtimes; every byte lives inside this folder and uninstalls with it).
+Requires [mise](https://mise.jdx.dev) and curl. Tested on macOS
+(Apple Silicon); Linux x86_64 should work. ~9 GB disk total (four model
+environments; everything except the shared mise interpreter lives inside
+this folder and uninstalls with it).
 
 ```sh
 git clone https://github.com/Francium-Tech/CrispVoice.git
 cd CrispVoice
-./setup.sh                    # one-time: local Python + PyTorch + model weights
+./setup.sh                    # one-time: mise toolchain + PyTorch + model weights
 ./enhance recording.mp3       # writes recording_studio.mp3
 ```
 
@@ -83,17 +84,36 @@ Progress, ETA, and memory usage are printed for every chunk.
 ## Design principles
 
 - **Private by default.** No network calls after setup. Ever.
-- **Self-contained.** The Python interpreter, PyTorch, model weights, and
-  even the ffmpeg binary all live inside the project folder. Nothing is
-  installed system-wide. `./uninstall.sh` removes every trace in one go.
-- **Never hog the machine.** CPU-only (deliberately: on Apple Silicon the
-  GPU shares unified memory with the OS, and PyTorch's MPS backend can
-  exhaust it and freeze the machine - a lesson learned the hard way).
-  Half the cores, low process priority, bounded memory via 10-second chunks.
-  On Apple Silicon the heavy model stage runs on the GPU by default - in an
-  isolated, memory-capped subprocess that falls back to CPU on any failure -
-  bringing an 8-minute recording to roughly 5 minutes. Pure CPU
-  (`--device cpu`) is roughly 2.5x real time (~20 minutes for the same file).
+- **Self-contained.** PyTorch, model weights, and even the ffmpeg binary all
+  live inside the project folder. `./uninstall.sh` removes every trace in
+  one go.
+- **Never hog the machine.** On Apple Silicon the heavy model stage runs on
+  the GPU by default, but only inside an isolated subprocess with hard
+  memory caps: the GPU shares unified memory with macOS, and an uncapped
+  PyTorch MPS run once froze the development machine. If the GPU run fails
+  for any reason, that subprocess dies and the stage falls back to CPU.
+  Everything else runs on CPU with half the cores, at low process priority,
+  with memory bounded by 10-second chunks. An 8-minute recording takes
+  roughly 5 minutes; pure CPU (`--device cpu`) is roughly 2.5x real time
+  (~20 minutes for the same file).
+- **Every runtime comes from mise.** See the toolchain policy below.
+
+## Toolchain policy: mise only
+
+Python and uv are installed **only** through [mise](https://mise.jdx.dev),
+pinned in [`mise.toml`](mise.toml). This is a hard rule, not a preference:
+
+- No Homebrew, apt, pyenv, python.org installers, or `curl | sh` installs of
+  Python or uv for this project.
+- uv never downloads an interpreter of its own: `mise.toml` sets
+  `UV_PYTHON_DOWNLOADS=never`, and `setup.sh` builds every venv on
+  `$(mise which python)`.
+- Never `pip install` into a system or Homebrew Python. Packages live only in
+  the project venvs (`.venv`, `.venv-cv`, `.venv-dfn`, `.venv-gpu`), which
+  `setup.sh` creates on mise's Python.
+- To change a version, edit `mise.toml`, delete the `.venv*` folders, and
+  rerun `./setup.sh`. Python stays on 3.11 while the DeepFilterNet env pins
+  torch 2.1.2, which has no wheels for newer Pythons.
 
 ## Credits
 

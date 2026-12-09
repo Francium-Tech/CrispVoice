@@ -5,8 +5,10 @@ Pipeline: decode (ffmpeg) -> Resemble Enhance (neural denoise + generative
 restoration to 44.1 kHz) -> mastering chain (high-pass, de-esser, compressor,
 EBU R128 loudness normalization to podcast standard) -> encode.
 
-Designed to leave the machine usable while it runs: CPU-only by default,
-capped thread count, small processing chunks, progress + ETA on every chunk.
+Designed to leave the machine usable while it runs: the model stage uses the
+Apple GPU only in an isolated, memory-capped subprocess (CPU fallback), the
+rest runs on capped CPU threads, small processing chunks, progress + ETA on
+every chunk.
 
 Usage:
     ./enhance input.mp3                  # writes input_studio.mp3
