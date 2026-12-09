@@ -1,0 +1,14 @@
+# Toolchain for CrispVoice. Every runtime comes from mise, nothing else.
+# setup.sh runs `mise install` and builds the venvs on this exact interpreter;
+# uv is told never to download a Python of its own.
+#
+# Python stays on 3.11: the DeepFilterNet env pins torch 2.1.2, which has no
+# wheels for newer Pythons.
+[tools]
+python = "3.11.18"
+uv = "0.13.13"
+
+[env]
+UV_PYTHON_DOWNLOADS = "never"
+# torch wheels and the PyPI index are large; the 30 s default fails on slow links
+UV_HTTP_TIMEOUT = "300"

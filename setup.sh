@@ -1,23 +1,34 @@
 #!/bin/sh
-# One-shot setup: creates a fully self-contained environment inside this
-# folder (Python interpreter, PyTorch, model weights, bundled ffmpeg).
-# Nothing is installed system-wide; ./uninstall.sh removes everything.
+# One-shot setup: builds the project environments inside this folder
+# (PyTorch, model weights, bundled ffmpeg). Python and uv come from mise only,
+# pinned in mise.toml; uv is never allowed to download an interpreter itself.
+# ./uninstall.sh removes everything.
 #
-# Requirements: uv (https://docs.astral.sh/uv/) and curl.
+# Requirements: mise (https://mise.jdx.dev) and curl.
 # Tested on macOS (Apple Silicon); Linux x86_64 should work (CPU wheels).
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$DIR"
 
-command -v uv >/dev/null 2>&1 || {
-    echo "error: uv is required. Install it with:"
-    echo "  curl -LsSf https://astral.sh/uv/install.sh | sh"
+command -v mise >/dev/null 2>&1 || {
+    echo "error: mise is required; it provides Python and uv for this project."
+    echo "  https://mise.jdx.dev/getting-started.html"
     exit 1
 }
 
-echo "==> [1/5] Creating project-local Python 3.11 environment"
-export UV_PYTHON_INSTALL_DIR="$DIR/.runtime"
-uv venv --python 3.11 .venv
+echo "==> [0/5] Installing the pinned toolchain from mise.toml (Python, uv)"
+mise trust --quiet "$DIR/mise.toml"
+mise install
+# Put mise's Python and uv first on PATH for the rest of this script, and
+# forbid uv from fetching an interpreter of its own.
+eval "$(mise env)"
+export UV_PYTHON_DOWNLOADS=never
+PY="$(mise which python)"
+echo "    python: $PY"
+echo "    uv:     $(mise which uv)"
+
+echo "==> [1/5] Creating main environment (.venv) on mise Python"
+uv venv --python "$PY" .venv
 
 echo "==> [2/5] Installing PyTorch (CPU) and dependencies"
 # torch 2.2.2: last line before the weights_only load change; numpy<2 required.
@@ -56,19 +67,19 @@ print(f"stub written to {root}")
 EOF
 
 echo "==> [3b/5] Creating DeepFilterNet environment (blend stage; needs older torch)"
-uv venv --python 3.11 .venv-dfn
+uv venv --python "$PY" .venv-dfn
 uv pip install --python .venv-dfn/bin/python deepfilternet \
     "torch==2.1.2" "torchaudio==2.1.2" "numpy<2" soundfile
 
 echo "==> [3c/5] Creating ClearerVoice environment (clarity front-end)"
-uv venv --python 3.11 .venv-cv
+uv venv --python "$PY" .venv-cv
 uv pip install --python .venv-cv/bin/python clearvoice
 # its MossFormer2_SE_48K checkpoint (~211 MB) downloads into models/clearvoice
 # on first run
 
 echo "==> [3d/5] Creating GPU fast-path environment (macOS Apple Silicon)"
 if [ "$(uname)" = "Darwin" ]; then
-    uv venv --python 3.11 .venv-gpu
+    uv venv --python "$PY" .venv-gpu
     uv pip install --python .venv-gpu/bin/python "torch==2.7.1" "torchaudio==2.7.1" \
         "numpy<2" soundfile
     uv pip install --python .venv-gpu/bin/python --no-deps resemble-enhance==0.0.1
