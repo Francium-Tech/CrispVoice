@@ -1,15 +1,16 @@
 #!/bin/sh
 # Nuke button: removes everything this project installed, in one go.
 # Everything lives in this folder plus the uv download cache (shared wheel
-# cache in ~/.cache/uv). The Python interpreter belongs to mise and is shared
-# with other projects, so it is left alone; drop it with
-# `mise uninstall python@3.11.18` if nothing else uses it.
+# cache in ~/.cache/uv). Python, uv and deep-filter belong to mise and may be
+# shared with other projects, so they are left alone; drop them with
+# `mise uninstall python@3.11.18 uv@0.13.13 github:Rikorose/DeepFilterNet@0.5.6`
+# if nothing else uses them.
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
 echo "This will delete the entire project folder:"
 echo "  $DIR"
-echo "(venvs, model weights, scripts, and any audio files in it)"
+echo "(venv, model weights, scripts, and any audio files in it)"
 printf "Continue? [y/N] "
 read -r answer
 case "$answer" in
@@ -19,12 +20,12 @@ esac
 
 # Drop the cached wheels uv downloaded for this project (torch etc., ~1 GB)
 if command -v mise >/dev/null 2>&1; then
-    mise exec -C "$DIR" -- uv cache clean torch torchaudio clearvoice deepfilternet librosa \
+    mise exec -C "$DIR" -- uv cache clean torch torchaudio clearvoice librosa \
         imageio-ffmpeg numpy scipy 2>/dev/null || true
 fi
 
-# DeepFilterNet may have cached its model in the user cache dir during
-# early development runs (current versions cache inside the project).
+# Older versions ran DeepFilterNet's Python package, which cached its model
+# in the user cache dir.
 rm -rf "$HOME/.cache/DeepFilterNet" 2>/dev/null || true
 
 cd /

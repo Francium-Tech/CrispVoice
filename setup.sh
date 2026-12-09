@@ -1,9 +1,9 @@
 #!/bin/sh
-# One-shot setup: builds the two project environments inside this folder.
+# One-shot setup: builds the project environment inside this folder.
 # Python and uv come from mise only, pinned in mise.toml; uv is never allowed
 # to download an interpreter itself. ./uninstall.sh removes everything.
 #
-# Requirements: mise (https://mise.jdx.dev) and curl.
+# Requirements: mise (https://mise.jdx.dev).
 # Tested on macOS (Apple Silicon); Linux x86_64 should work (CPU wheels).
 set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -15,7 +15,7 @@ command -v mise >/dev/null 2>&1 || {
     exit 1
 }
 
-echo "==> [1/4] Installing the pinned toolchain from mise.toml (Python, uv)"
+echo "==> [1/5] Installing the pinned toolchain from mise.toml (Python, uv, deep-filter)"
 mise trust --quiet "$DIR/mise.toml"
 mise install
 # Put mise's Python and uv first on PATH for the rest of this script, and
@@ -32,23 +32,27 @@ else
     TORCH_INDEX=""
 fi
 
-echo "==> [2/4] Main environment (.venv): pipeline + ClearerVoice clarity stage"
-uv venv --python "$PY" .venv
+echo "==> [2/5] Main environment (.venv): pipeline + ClearerVoice clarity stage"
+uv venv --clear --python "$PY" .venv
 # Versions pinned to the set the current pipeline was A/B tested with.
 uv pip install --python .venv/bin/python $TORCH_INDEX \
     "torch==2.15.0" "torchaudio==2.11.1" "numpy==1.26.4" \
     "clearvoice==0.1.2" "soundfile" "imageio-ffmpeg"
-# The MossFormer2_SE_48K checkpoint (~211 MB) downloads into
-# models/clearvoice on first run.
 
-echo "==> [3/4] DeepFilterNet environment (.venv-dfn; needs an older torch)"
-uv venv --python "$PY" .venv-dfn
-uv pip install --python .venv-dfn/bin/python $TORCH_INDEX \
-    "deepfilternet==0.5.6" "torch==2.1.2" "torchaudio==2.1.2" "numpy<2" soundfile
+echo "==> [3/5] Linking DeepFilterNet (Rust build from mise) into .venv/bin"
+ln -sf "$(mise which deep-filter)" .venv/bin/deep-filter
 
-echo "==> [4/4] Verifying installation"
+echo "==> [4/5] Fetching the MossFormer2 checkpoint (~211 MB, one time)"
+# Runs never touch the network: warm the model on one second of silence so
+# ClearVoice downloads its checkpoint into models/clearvoice now.
+SIL="$(mktemp -t crispvoice).wav"
+.venv/bin/python -c "import numpy, soundfile, sys; soundfile.write(sys.argv[1], numpy.zeros(48000, 'float32'), 48000)" "$SIL"
+.venv/bin/python cv_runner.py "$SIL" "$SIL.out.wav" >/dev/null
+rm -f "$SIL" "$SIL.out.wav"
+
+echo "==> [5/5] Verifying installation"
 .venv/bin/python -c "import clearvoice, imageio_ffmpeg, soundfile; print('ok: main env')"
-.venv-dfn/bin/deepFilter --help >/dev/null && echo "ok: deepFilter"
+.venv/bin/deep-filter --version
 chmod +x enhance uninstall.sh
 
 echo

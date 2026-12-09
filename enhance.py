@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Studio-quality voice enhancement, fully local and resource-capped.
+"""Studio-quality voice enhancement, fully local and fast by default.
 
 Pipeline: clarity (ClearerVoice MossFormer2_SE_48K speech enhancement)
 -> DeepFilterNet3 (phase-preserving denoise) -> peak safety
@@ -12,14 +12,15 @@ subtle robotic quality that listeners could hear; cleaning only keeps the
 voice human.
 
 Fast by default: clarity runs on the Apple GPU (ClearVoice picks MPS itself),
-DeepFilterNet and ffmpeg use every CPU core, each model in its own
-short-lived subprocess. --threads lowers the CPU share.
+DeepFilterNet runs as its native Rust build (deep-filter, from mise), each
+model in its own short-lived subprocess, nothing throttled. --threads caps
+the clarity model's CPU threads.
 
 Usage:
     ./enhance input.mp3                  # writes input_studio.mp3
     ./enhance input.mp3 out.wav          # output format follows extension
     ./enhance input.mp3 --preview 30     # only the first 30 seconds
-    ./enhance input.mp3 --threads 2      # even gentler on the machine
+    ./enhance input.mp3 --threads 4      # cap the clarity model's CPU threads
 """
 
 import argparse
@@ -32,7 +33,8 @@ from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent
 CLARITY_PY = PROJECT_DIR / ".venv" / "bin" / "python"
-DFN_PY = PROJECT_DIR / ".venv-dfn" / "bin" / "python"
+# DeepFilterNet's Rust build, installed by mise and linked here by setup.sh.
+DEEP_FILTER = PROJECT_DIR / ".venv" / "bin" / "deep-filter"
 
 # Tuned via blind A/B testing against a commercial reference, with human and
 # AI (Gemini) listening feedback: chest warmth (160 Hz shelf, 400 Hz fill),
@@ -110,8 +112,7 @@ def to_48k_with_headroom(src: Path, dst: Path, preview: float | None):
 def model_env():
     return {**os.environ,
             "OMP_NUM_THREADS": str(ARGS.threads),
-            "MKL_NUM_THREADS": str(ARGS.threads),
-            "XDG_CACHE_HOME": str(PROJECT_DIR / "models" / "dfn-cache")}
+            "MKL_NUM_THREADS": str(ARGS.threads)}
 
 
 def fmt_secs(s):
@@ -184,17 +185,56 @@ def clarity_stage(tmp: Path) -> Path:
     return out
 
 
+def time_deep_filter(in48: Path, tmp: Path, seconds: float) -> float:
+    """Run deep-filter on the first `seconds` of in48 (output thrown away)
+    and return the wall time. Used only to calibrate the progress bar."""
+    clip = tmp / f"cal_{seconds:g}.wav"
+    run_ffmpeg(["-i", str(in48), "-t", str(seconds), "-c:a", "copy", str(clip)])
+    t0 = time.time()
+    subprocess.run([str(DEEP_FILTER), "-D", "-o", str(tmp / "cal"), str(clip)],
+                   check=True, capture_output=True)
+    return time.time() - t0
+
+
 def deepfilter_stage(src: Path, tmp: Path, preview: float | None) -> Path:
-    """DeepFilterNet3: phase-preserving denoise of what is left. Keeps
-    transients, breaths and room decay intact. Returns a 44.1 kHz wav."""
+    """DeepFilterNet3 (Rust build): phase-preserving denoise of what is left.
+    Keeps transients, breaths and room decay intact. Returns a 44.1 kHz wav.
+
+    The binary prints no progress, but its speed per audio second is constant
+    (it streams with fixed memory), so timing a 5 s and a 15 s slice separates
+    start-up cost from speed and gives an accurate estimate for the bar.
+    The real run is untouched by this."""
+    import soundfile as sf
+
     in48 = tmp / "dfn_in.wav"
     to_48k_with_headroom(src, in48, preview)
-    out48 = tmp / "dfn_out.wav"
-    run_stage([str(DFN_PY), str(PROJECT_DIR / "dfn_runner.py"), str(in48), str(out48)],
-              "denoise", "(DeepFilterNet3)", estimated=True)
+    length = sf.info(in48).duration
+    if length > 30:
+        t5, t15 = time_deep_filter(in48, tmp, 5), time_deep_filter(in48, tmp, 15)
+        per_sec = max((t15 - t5) / 10, 1e-4)
+        expected = max(t5 - 5 * per_sec, 0) + per_sec * length
+    else:  # short file: done in about a second, calibration not worth it
+        expected = 0.3 + 0.03 * length
+
+    bar = Bar("denoise", estimated=True)
+    out_dir = tmp / "dfn_out"
+    proc = subprocess.Popen([str(DEEP_FILTER), "-D", "-o", str(out_dir), str(in48)],
+                            env=model_env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True)
+    t0 = time.time()
+    while proc.poll() is None:
+        bar.update(min(0.99, (time.time() - t0) / expected), 1)
+        time.sleep(0.25)
+    if proc.returncode != 0:
+        print()
+        sys.stderr.write(proc.stdout.read())
+        sys.exit("stage failed: denoise")
+    bar.update(1, 1)
+    bar.finish("(DeepFilterNet3, Rust)")
+
     out44 = tmp / "dfn_44.wav"
     # undo the -6 dB headroom
-    run_ffmpeg(["-i", str(out48),
+    run_ffmpeg(["-i", str(out_dir / in48.name),
                 "-af", "volume=2.0", "-ac", "1", "-ar", "44100", str(out44)])
     return out44
 
@@ -216,7 +256,7 @@ def main():
     args = ARGS
     if not args.input.exists():
         sys.exit(f"input not found: {args.input}")
-    if not DFN_PY.exists() or not CLARITY_PY.exists():
+    if not DEEP_FILTER.exists() or not CLARITY_PY.exists():
         sys.exit("environments missing: run ./setup.sh")
     out = args.output or args.input.with_name(args.input.stem + "_studio.mp3")
 

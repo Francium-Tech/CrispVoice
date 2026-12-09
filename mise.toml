@@ -1,12 +1,16 @@
-# Toolchain for CrispVoice. Every runtime comes from mise, nothing else.
-# setup.sh runs `mise install` and builds the venvs on this exact interpreter;
-# uv is told never to download a Python of its own.
+# Toolchain for CrispVoice. Every runtime and binary comes from mise, nothing
+# else. setup.sh runs `mise install`, builds the venv on this exact
+# interpreter (uv is told never to download a Python of its own), and links
+# deep-filter into .venv/bin.
 #
-# Python stays on 3.11: the DeepFilterNet env pins torch 2.1.2, which has no
-# wheels for newer Pythons.
+# Python stays on 3.11.18, the version the pipeline was A/B tested with.
 [tools]
 python = "3.11.18"
 uv = "0.13.13"
+# DeepFilterNet's official Rust build (tract runtime, streaming, constant
+# memory): ~2x faster than the PyTorch package on long files, and judged
+# identical by ear in a blind A/B (Dec 2026).
+"github:Rikorose/DeepFilterNet" = { version = "0.5.6", bin = "deep-filter" }
 
 [env]
 UV_PYTHON_DOWNLOADS = "never"
