@@ -102,9 +102,13 @@ Speed wins by default; `--threads` is the opt-out.
 
 - Clarity runs on the Apple GPU: ClearVoice selects MPS on its own when it is
   available (CUDA on NVIDIA, else CPU).
-- DeepFilterNet and ffmpeg use every CPU core (`--threads`, default all), at
-  normal priority. On an M5 (4 performance + 6 efficiency cores) going from
-  5 to 10 threads gains ~10%, with byte-identical output.
+- DeepFilterNet and ffmpeg may use every CPU core (`--threads`, default all),
+  at normal priority. In practice DeepFilterNet barely scales: it steps
+  through the audio frame by frame, and on an M5 (4 performance + 6
+  efficiency cores) 4, 6 and 10 threads all took 6.6-7.3 s for 5 minutes of
+  audio, within run-to-run noise. Output is byte-identical at any thread
+  count. On long files it is memory-bound instead (21 ms per audio second up
+  to 2 minutes, ~37 ms at 20 minutes), so free RAM matters more than cores.
 - DeepFilterNet stays on CPU: on MPS some of its internal tensors are created
   on the CPU, so running it there would mean changing the model code, and as
   a frame-by-frame recurrent model it has little to gain.
