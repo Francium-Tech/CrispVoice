@@ -32,7 +32,7 @@ instead of over 10.
 | Clarity | ClearerVoice MossFormer2_SE_48K (Apache-2.0) | Transformer speech enhancement: removes noise and reverb, sharpens words. Checkpoint (~211 MB) in `models/clearvoice/`, downloaded on first run |
 | Denoise | DeepFilterNet3 (MIT / Apache-2.0), own venv `.venv-dfn`, run by `dfn_runner.py` | Phase-preserving deep filtering; keeps transients, breaths and room decay. Needs torch 2.1.2, hence its own venv. The runner does exactly what the `deepFilter` CLI does (byte-identical output) minus its slow data-loader start-up |
 | Audio I/O + DSP | ffmpeg (bundled via imageio-ffmpeg) | Decode any input format, resample, apply the mastering filter chain, encode output. soundfile handles wav at the Python boundary |
-| Entry point | `./enhance` -> `enhance.py` | Shell wrapper runs Python under `nice -n 15` |
+| Entry point | `./enhance` -> `enhance.py` | Shell wrapper runs the project Python at normal priority |
 
 ## Processing flow
 
@@ -96,21 +96,25 @@ runner prints. Rule: **progress must never change processing.**
   into pieces would give exact progress but changes the output (-45 to
   -73 dB depending on lead-in), so it is not done.
 
-## Resource safety (hard requirement)
+## Resources: fast by default
 
-The machine must stay usable while processing:
+Speed wins by default; `--threads` is the opt-out.
 
-- Both models run on CPU with half the cores (`--threads` to lower further),
-  at low process priority (`nice 15`).
+- Clarity runs on the Apple GPU: ClearVoice selects MPS on its own when it is
+  available (CUDA on NVIDIA, else CPU).
+- DeepFilterNet and ffmpeg use every CPU core (`--threads`, default all), at
+  normal priority. On an M5 (4 performance + 6 efficiency cores) going from
+  5 to 10 threads gains ~10%, with byte-identical output.
+- DeepFilterNet stays on CPU: on MPS some of its internal tensors are created
+  on the CPU, so running it there would mean changing the model code, and as
+  a frame-by-frame recurrent model it has little to gain.
 - Each model runs in its own subprocess, so its memory is returned to the OS
   as soon as the stage ends.
-- No GPU use. (The removed generative stage needed a memory-capped Apple GPU
-  subprocess to be fast enough; the clean-only pipeline does not.)
 
 ## Repo layout
 
 ```
-enhance            launcher (nice + project venv)
+enhance            launcher (project venv)
 enhance.py         pipeline: clarity -> DeepFilterNet3 -> peak safety -> master -> encode
 cv_runner.py       ClearerVoice MossFormer2 runner (subprocess, exact progress)
 dfn_runner.py      DeepFilterNet3 runner (subprocess, estimated progress)

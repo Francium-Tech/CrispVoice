@@ -11,8 +11,9 @@ restoration (Resemble Enhance, removed Dec 2026) added bandwidth but left a
 subtle robotic quality that listeners could hear; cleaning only keeps the
 voice human.
 
-Designed to leave the machine usable while it runs: models run on CPU with
-capped threads at low priority, each in its own short-lived subprocess.
+Fast by default: clarity runs on the Apple GPU (ClearVoice picks MPS itself),
+DeepFilterNet and ffmpeg use every CPU core, each model in its own
+short-lived subprocess. --threads lowers the CPU share.
 
 Usage:
     ./enhance input.mp3                  # writes input_studio.mp3
@@ -77,9 +78,9 @@ def parse_args():
     parser.add_argument("--preset", default="podcast", choices=sorted(MASTER_PRESETS),
                         help="mastering flavor, both -19 LUFS: 'podcast' (default, produced) or "
                              "'natural' (lighter compression, more dynamics)")
-    parser.add_argument("--threads", type=int, default=max(1, cpu_count // 2),
-                        help=f"CPU threads for the models (default {max(1, cpu_count // 2)} of {cpu_count}, "
-                             "leaving the rest for the OS)")
+    parser.add_argument("--threads", type=int, default=cpu_count,
+                        help=f"CPU threads for the models (default: all {cpu_count} cores; "
+                             "lower it to keep the machine responsive)")
     return parser.parse_args()
 
 

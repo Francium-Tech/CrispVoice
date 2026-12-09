@@ -17,7 +17,7 @@ import os
 import sys
 from pathlib import Path
 
-os.environ.setdefault("OMP_NUM_THREADS", "5")
+os.environ.setdefault("OMP_NUM_THREADS", str(os.cpu_count() or 4))
 PROJECT_DIR = Path(__file__).resolve().parent
 # checkpoints download to ./checkpoints relative to cwd on first run
 ckpt_home = PROJECT_DIR / "models" / "clearvoice"

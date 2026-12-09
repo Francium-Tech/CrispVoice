@@ -71,7 +71,7 @@ More options:
 ./enhance in.mp3 --preview 30     # quick sample: process only the first 30 seconds
 ./enhance in.mp3 --preset natural # lighter compression, more dynamics
 ./enhance in.mp3 --no-clarity     # DeepFilterNet denoise only
-./enhance in.mp3 --threads 2      # use even less CPU
+./enhance in.mp3 --threads 4      # leave some CPU for other work (default: all cores)
 ./enhance in.mp3 --no-master      # skip the mastering chain
 ```
 
@@ -84,9 +84,10 @@ about 2.5 minutes on an Apple M5.
 - **Self-contained.** PyTorch, model weights, and even the ffmpeg binary all
   live inside the project folder. `./uninstall.sh` removes every trace in
   one go.
-- **Never hog the machine.** Both models run on CPU with half the cores, at
-  low process priority, each in its own short-lived subprocess so its memory
-  is released as soon as the stage ends.
+- **Fast by default.** The clarity model runs on the Apple GPU; DeepFilterNet
+  and the mastering chain use every CPU core at normal priority. Each model
+  runs in its own short-lived subprocess, so its memory is released as soon
+  as the stage ends. `--threads 4` leaves room for other work.
 - **Every runtime comes from mise.** See the toolchain policy below.
 
 ## Toolchain policy: mise only
