@@ -1,10 +1,9 @@
 # Everything heavy or personal stays out of the repo.
 
-# Project-local Python runtime and environment (rebuilt by setup.sh)
-.runtime/
+# Project-local Python environment (rebuilt by setup.sh)
 .venv/
 
-# Model weights (~713 MB, downloaded by setup.sh)
+# Model weights (ClearerVoice checkpoint ~211 MB, downloaded by setup.sh)
 models/
 
 # Experiments: A/B test outputs, tuning sessions, throwaway comparisons

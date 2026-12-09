@@ -22,9 +22,10 @@ re-synthesized:
    ([ClearerVoice](https://github.com/modelscope/ClearerVoice-Studio)
    MossFormer2_SE_48K) removes background noise and room reverb and sharpens
    the words.
-2. **Denoise** - [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet)
-   takes out what is left with phase-preserving filtering, so transients,
-   breaths and the natural grain of the voice survive.
+2. **Denoise** - [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet),
+   run as its official native Rust build, takes out what is left with
+   phase-preserving filtering, so transients, breaths and the natural grain
+   of the voice survive.
 3. **Mastering** - a broadcast-style ffmpeg chain: chest warmth, articulation
    and air EQ, de-essing, gentle 2:1 compression, and EBU R128 loudness
    normalization to -19 LUFS.
@@ -36,8 +37,8 @@ so it was removed in December 2026: a podcast voice has to sound like a
 person first.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full technical breakdown,
-including how the mastering EQ was fitted band-by-band against a commercial
-tool's output.
+including how the mastering chain was tuned by blind A/B testing against a
+commercial tool's output.
 
 ## Hear it
 
@@ -52,15 +53,15 @@ Three short clips, before and after (or use the players on the
 
 ## Quickstart
 
-Requires [mise](https://mise.jdx.dev) and curl. Tested on macOS
-(Apple Silicon); Linux x86_64 should work. ~2 GB disk total (two model
-environments plus weights; everything except the shared mise interpreter
-lives inside this folder and uninstalls with it).
+Requires [mise](https://mise.jdx.dev). Tested on macOS
+(Apple Silicon); Linux x86_64 should work. ~1.5 GB disk total (one Python
+environment, the DeepFilterNet binary and model weights; everything except
+the shared mise tools lives inside this folder and uninstalls with it).
 
 ```sh
 git clone https://github.com/Francium-Tech/CrispVoice.git
 cd CrispVoice
-./setup.sh                    # one-time: mise toolchain + PyTorch + models
+./setup.sh                    # one-time: mise toolchain + PyTorch + model weights
 ./enhance recording.mp3       # writes recording_studio.mp3
 ```
 
@@ -71,48 +72,49 @@ More options:
 ./enhance in.mp3 --preview 30     # quick sample: process only the first 30 seconds
 ./enhance in.mp3 --preset natural # lighter compression, more dynamics
 ./enhance in.mp3 --no-clarity     # DeepFilterNet denoise only
-./enhance in.mp3 --threads 4      # leave some CPU for other work (default: all cores)
+./enhance in.mp3 --threads 4      # cap the clarity model's CPU threads (default: all cores)
 ./enhance in.mp3 --no-master      # skip the mastering chain
 ```
 
 Each stage shows a progress bar with time left. A 20-minute recording takes
-about 2.5 minutes on an Apple M5.
+about 2 minutes on an Apple M5.
 
 ## Design principles
 
-- **Private by default.** No network calls after setup. Ever.
+- **Private by default.** No network calls after setup. Ever. `setup.sh`
+  fetches every model weight up front.
 - **Self-contained.** PyTorch, model weights, and even the ffmpeg binary all
-  live inside the project folder. `./uninstall.sh` removes every trace in
-  one go.
-- **Fast by default.** The clarity model runs on the Apple GPU; DeepFilterNet
-  and the mastering chain use every CPU core at normal priority. Each model
-  runs in its own short-lived subprocess, so its memory is released as soon
-  as the stage ends. `--threads 4` leaves room for other work.
+  live inside the project folder; the mise-managed tools (Python, uv,
+  `deep-filter`) are shared. `./uninstall.sh` removes the project in one go.
+- **Fast by default.** The clarity model runs on the Apple GPU, DeepFilterNet
+  runs as a native Rust binary with constant memory, and nothing is
+  throttled: normal priority, all cores available. Each model runs in its own
+  short-lived subprocess, so its memory is released as soon as the stage
+  ends.
 - **Every runtime comes from mise.** See the toolchain policy below.
 
 ## Toolchain policy: mise only
 
-Python and uv are installed **only** through [mise](https://mise.jdx.dev),
-pinned in [`mise.toml`](mise.toml). This is a hard rule, not a preference:
+Python, uv and the DeepFilterNet binary (`deep-filter`, its official Rust
+build) are installed **only** through [mise](https://mise.jdx.dev), pinned in
+[`mise.toml`](mise.toml). This is a hard rule, not a preference:
 
-- No Homebrew, apt, pyenv, python.org installers, or `curl | sh` installs of
-  Python or uv for this project.
+- No Homebrew, apt, pyenv, python.org installers, manual downloads, or
+  `curl | sh` installs of Python, uv or `deep-filter` for this project.
 - uv never downloads an interpreter of its own: `mise.toml` sets
-  `UV_PYTHON_DOWNLOADS=never`, and `setup.sh` builds every venv on
+  `UV_PYTHON_DOWNLOADS=never`, and `setup.sh` builds the venv on
   `$(mise which python)`.
 - Never `pip install` into a system or Homebrew Python. Packages live only in
-  the project venvs (`.venv` and `.venv-dfn`), which
-  `setup.sh` creates on mise's Python.
-- To change a version, edit `mise.toml`, delete the `.venv*` folders, and
-  rerun `./setup.sh`. Python stays on 3.11 while the DeepFilterNet env pins
-  torch 2.1.2, which has no wheels for newer Pythons.
+  the project venv (`.venv`), which `setup.sh` creates on mise's Python.
+- To change a version, edit `mise.toml` and rerun `./setup.sh`. Python stays
+  on 3.11.18, the version the pipeline was A/B tested with.
 
 ## Credits
 
 - [ClearerVoice-Studio](https://github.com/modelscope/ClearerVoice-Studio)
   for the MossFormer2 speech-enhancement model.
 - [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) for the
-  phase-preserving denoiser.
+  phase-preserving denoiser and its native Rust build.
 - [Resemble AI](https://github.com/resemble-ai/resemble-enhance), whose
   enhancement model powered CrispVoice through 2026.
 - [cleanvoice.ai](https://cleanvoice.ai/) for the inspiration and the
@@ -125,5 +127,5 @@ CrispVoice is an open source project by [Francium Tech](https://francium.tech).
 
 ## License
 
-MIT. Model weights are downloaded from their own projects at setup or first
-run and are not part of this repository.
+MIT. Model weights are downloaded from their own projects by `setup.sh` and
+are not part of this repository.
