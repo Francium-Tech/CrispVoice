@@ -91,6 +91,12 @@ predictors as sanity checks). Hard-won lessons:
    the MLX DeepFilterNet3 came within -59 dB. Neither ships today; the Rust
    DeepFilterNet build that does ship was measured (-41 to -54 dB) and then
    judged by ear in a blind A/B.
+6. **Newer is not automatically better.** Inworld Voice Isolator v1
+   (Apache-2.0, 48 kHz, Nov 2026) was blind A/B tested in the clarity slot
+   in Dec 2026 on four clips. On its own it left very subtle residual
+   noise; followed by DeepFilterNet it was indistinguishable from
+   MossFormer2 + DeepFilterNet. It also ran ~11x slower on an M5 GPU
+   (0.44 s per audio second against 0.04 s), so MossFormer2 stays.
 
 ## Progress reporting
 
