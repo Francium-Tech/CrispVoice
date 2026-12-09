@@ -52,7 +52,11 @@ def main():
     enhance(cal_model, cal_state, cal, pad=True, atten_lim_db=None)
     rate = (time.time() - t0) / max(cal.shape[-1] / sr, 1e-3)  # seconds per audio second
     del cal_model, cal_state
-    expected = max(rate * total_s, 1e-3)
+    # Speed per audio second is not constant: the whole-file spectrogram
+    # outgrows CPU caches, so long files run slower than the slice. Measured
+    # on an M5: 21 ms/s up to 2 min, 27 ms/s at 5 min, ~37 ms/s at 20 min.
+    # 1 + length/1500 s tracks that (1.2x at 5 min, 1.8x at 20 min).
+    expected = max(rate * total_s * (1 + total_s / 1500), 1e-3)
 
     done = threading.Event()
 

@@ -135,6 +135,8 @@ class Bar:
         left = elapsed / frac - elapsed if frac > 0.02 else None
         mark = "~" if self.estimated else ""
         eta = f"{mark}{fmt_secs(left)} left" if left is not None and frac < 1 else ""
+        if self.estimated and 0.99 <= frac < 1:
+            eta = "finishing..."  # the estimate ran out; the real call has not
         fill = int(frac * self.WIDTH)
         line = (f"{self.label:<9} [{'#' * fill}{'-' * (self.WIDTH - fill)}] "
                 f"{mark}{frac * 100:3.0f}%  {fmt_secs(elapsed)} elapsed  {eta}")
