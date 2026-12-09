@@ -95,9 +95,27 @@ def ffmpeg_exe():
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
-def run_ffmpeg(args):
-    cmd = [ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-y", *args]
-    subprocess.run(cmd, check=True)
+def run_ffmpeg(args, total_seconds=None, bar=None):
+    """Run ffmpeg. It never sees the keyboard: by default it treats key
+    presses as live commands ('q' quits, 'c' opens a command prompt), so an
+    accidental arrow key could stall or abort a run. With a bar, ffmpeg's
+    own -progress report drives it; that only reports, it changes nothing."""
+    cmd = [ffmpeg_exe(), "-nostdin", "-hide_banner", "-loglevel", "error", "-y"]
+    if bar is None:
+        subprocess.run([*cmd, *args], check=True, stdin=subprocess.DEVNULL)
+        return
+    proc = subprocess.Popen([*cmd, "-progress", "pipe:1", "-nostats", *args],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True)
+    for line in proc.stdout:
+        key, _, value = line.strip().partition("=")
+        if key == "out_time_us" and value.isdigit() and total_seconds:
+            bar.update(min(int(value) / 1e6, total_seconds), total_seconds)
+    err = proc.stderr.read()
+    if proc.wait() != 0:
+        print()
+        sys.stderr.write(err)
+        raise subprocess.CalledProcessError(proc.returncode, cmd)
 
 
 def to_48k_with_headroom(src: Path, dst: Path, preview: float | None):
@@ -159,7 +177,7 @@ def run_stage(cmd, label, note, estimated=False):
     Anything else it prints is kept and shown only if it fails."""
     bar = Bar(label, estimated)
     other = []
-    proc = subprocess.Popen(cmd, env=model_env(), stdout=subprocess.PIPE,
+    proc = subprocess.Popen(cmd, env=model_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True)
     for line in proc.stdout:
         parts = line.split()
@@ -192,7 +210,7 @@ def time_deep_filter(in48: Path, tmp: Path, seconds: float) -> float:
     run_ffmpeg(["-i", str(in48), "-t", str(seconds), "-c:a", "copy", str(clip)])
     t0 = time.time()
     subprocess.run([str(DEEP_FILTER), "-D", "-o", str(tmp / "cal"), str(clip)],
-                   check=True, capture_output=True)
+                   check=True, capture_output=True, stdin=subprocess.DEVNULL)
     return time.time() - t0
 
 
@@ -219,7 +237,8 @@ def deepfilter_stage(src: Path, tmp: Path, preview: float | None) -> Path:
     bar = Bar("denoise", estimated=True)
     out_dir = tmp / "dfn_out"
     proc = subprocess.Popen([str(DEEP_FILTER), "-D", "-o", str(out_dir), str(in48)],
-                            env=model_env(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            env=model_env(), stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True)
     t0 = time.time()
     while proc.poll() is None:
@@ -239,7 +258,8 @@ def deepfilter_stage(src: Path, tmp: Path, preview: float | None) -> Path:
     return out44
 
 
-def encode_output(src: Path, dst: Path, master: bool, preset: str = "podcast"):
+def encode_output(src: Path, dst: Path, master: bool, preset: str = "podcast",
+                  total_seconds=None, bar=None):
     args = ["-i", str(src)]
     if master:
         args += ["-af", MASTER_PRESETS[preset]]
@@ -249,7 +269,7 @@ def encode_output(src: Path, dst: Path, master: bool, preset: str = "podcast"):
         args += ["-c:a", "aac", "-b:a", "192k"]
     else:
         args += ["-c:a", "pcm_s16le"]
-    run_ffmpeg([*args, str(dst)])
+    run_ffmpeg([*args, str(dst)], total_seconds, bar)
 
 
 def main():
@@ -283,16 +303,21 @@ def main():
         safe = tmp / "safe.wav"
         sf.write(safe, audio, sr, subtype="FLOAT")
 
-        t0 = time.time()
-        tty = sys.stdout.isatty()
-        if tty:
-            print("master    ...", end="", flush=True)
-        encode_output(safe, out, master=not args.no_master, preset=args.preset)
-        print(f"{chr(13) if tty else ''}master    done in {fmt_secs(time.time() - t0)}"
-              "  (EQ, compression, -19 LUFS, encode)", flush=True)
+        bar = Bar("master")
+        bar.update(0, 1)
+        encode_output(safe, out, master=not args.no_master, preset=args.preset,
+                      total_seconds=len(audio) / sr, bar=bar)
+        bar.update(1, 1)
+        bar.finish("(EQ, compression, -19 LUFS, encode)")
 
     print(f"wrote: {out}  ({fmt_secs(len(audio) / sr)} of audio in {fmt_secs(time.time() - t_all)})")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        # Children share the terminal's process group, so they got the
+        # Ctrl-C too; the temp dir is already cleaned up by its context.
+        print("\ncancelled", file=sys.stderr)
+        sys.exit(130)

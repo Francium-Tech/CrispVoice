@@ -106,6 +106,14 @@ processing.**
   second on 5 minutes of audio. The bar never claims 100% until the real run
   has finished. Splitting the file for exact progress would change the
   output, so it is not done.
+- Master: ffmpeg's own `-progress` report (encoded time so far) drives an
+  exact bar. Encodes are byte-identical with and without it.
+
+No child process reads the keyboard: ffmpeg runs with `-nostdin` and every
+other subprocess gets an empty stdin. Interactive ffmpeg treats key presses
+as commands (`q` quits, `c` opens a command prompt), so a stray arrow key
+used to stall a run. Ctrl-C cancels cleanly (exit code 130, temp files
+removed, no traceback).
 
 ## Resources: fast by default
 
