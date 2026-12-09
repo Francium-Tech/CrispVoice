@@ -91,7 +91,12 @@ predictors as sanity checks). Hard-won lessons:
    the MLX DeepFilterNet3 came within -59 dB. Neither ships today; the Rust
    DeepFilterNet build that does ship was measured (-41 to -54 dB) and then
    judged by ear in a blind A/B.
-6. **Newer is not automatically better.** Inworld Voice Isolator v1
+6. **Cheaper maths changes the sound.** For the clarity model on the M5 GPU:
+   fp16 was 1.2x faster but broke the output (-3 dB difference, a different
+   sound); bf16 stayed close (-36.6 dB) for only 1.1x; the MLX port of the
+   network, fed ClearVoice's exact features, was 1.35x faster but its masks
+   differed by -14 dB. None shipped; batching (bit-identical) did.
+7. **Newer is not automatically better.** Inworld Voice Isolator v1
    (Apache-2.0, 48 kHz, Nov 2026) was blind A/B tested in the clarity slot
    in Dec 2026 on four clips. On its own it left very subtle residual
    noise; followed by DeepFilterNet it was indistinguishable from
@@ -103,8 +108,8 @@ predictors as sanity checks). Hard-won lessons:
 Each stage draws a progress bar. Rule: **progress must never change
 processing.**
 
-- Clarity: `cv_runner.py` counts ClearVoice's own per-window feature calls
-  (one per 4 s model window on long audio). Exact, and byte-identical output.
+- Clarity: exact. `cv_runner.py` counts the 4 s windows as their features
+  are computed and as each batch of them leaves the model.
 - Denoise: `deep-filter` prints no progress, so its bar is an estimate
   (marked `~`). Its speed per audio second is constant, so on files over
   30 s `enhance.py` first times it on a 5 s and a 15 s slice (outputs thrown
@@ -126,7 +131,13 @@ removed, no traceback).
 Speed wins by default; `--threads` is the opt-out.
 
 - Clarity runs on the Apple GPU: ClearVoice selects MPS on its own when it is
-  available (CUDA on NVIDIA, else CPU).
+  available (CUDA on NVIDIA, else CPU). ClearVoice calls the model once per
+  4 s window; the windows are independent, so `cv_runner.py` replaces its
+  decoder with a copy that sends 16 windows per call and is otherwise
+  identical (same windows, features in the same order so the random dither
+  matches, same stitching). Bit-identical output, ~1.3x faster on an M5.
+  Profiling showed the model itself is ~86% of the stage, so there is little
+  left to win around it.
 - Everything runs at normal priority. `--threads` (default: all cores) caps
   the CPU threads of the clarity model's subprocess; the Rust `deep-filter`
   binary and ffmpeg's mastering filters manage their own (the filters are
