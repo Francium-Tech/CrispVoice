@@ -74,6 +74,7 @@ More options:
 ./enhance in.mp3 --preset natural # lighter compression, more dynamics
 ./enhance in.mp3 --device cpu     # skip the Apple GPU fast path (auto by default)
 ./enhance in.mp3 --no-clarity     # skip the ClearerVoice pre-clean stage
+./enhance in.mp3 --engine mlx     # experimental: clarity + blend stages on native MLX (Apple GPU)
 ./enhance in.mp3 --denoise-only   # cleanup without generative re-synthesis
 ./enhance in.mp3 --threads 2      # use even less CPU
 ./enhance in.mp3 --no-master      # skip the mastering chain

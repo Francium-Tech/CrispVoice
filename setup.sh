@@ -91,6 +91,16 @@ else
     echo "    (skipped: not macOS; the pipeline runs CPU-only elsewhere)"
 fi
 
+echo "==> [3e/5] Creating MLX environment (experimental --engine mlx, Apple Silicon)"
+if [ "$(uname)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ]; then
+    uv venv --python "$PY" .venv-mlx
+    uv pip install --python .venv-mlx/bin/python mlx-audio soundfile
+    # MossFormer2 (fp32) and DeepFilterNet3 MLX weights download into
+    # models/hf on first use
+else
+    echo "    (skipped: MLX needs Apple Silicon)"
+fi
+
 echo "==> [4/5] Downloading Resemble Enhance weights (~713 MB, one time)"
 HF="https://huggingface.co/ResembleAI/resemble-enhance/resolve/main/enhancer_stage2"
 mkdir -p models/enhancer_stage2/ds/G/default

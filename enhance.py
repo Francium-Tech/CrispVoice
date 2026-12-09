@@ -93,6 +93,9 @@ def parse_args():
                         help="how much DeepFilterNet-denoised original to mix in for natural "
                              "voice grain, 0..1, default 0.25")
     parser.add_argument("--tau", type=float, default=0.5, help="prior temperature 0..1, default 0.5")
+    parser.add_argument("--engine", default="torch", choices=["torch", "mlx"],
+                        help="runtime for the clarity and blend-denoise stages: 'torch' (default) "
+                             "or 'mlx' (native Apple GPU via .venv-mlx, experimental)")
     return parser.parse_args()
 
 
@@ -150,7 +153,9 @@ def dfn_denoise(src: Path, tmp: Path):
     import subprocess
 
     dfn = PROJECT_DIR / ".venv-dfn" / "bin" / "deepFilter"
-    if not dfn.exists():
+    mlx_py = PROJECT_DIR / ".venv-mlx" / "bin" / "python"
+    use_mlx = ARGS.engine == "mlx" and mlx_py.exists()
+    if not use_mlx and not dfn.exists():
         return None
     in48 = tmp / "dfn_in.wav"
     # -6 dB of headroom: DeepFilterNet writes 16-bit output and will hard-clip
@@ -162,9 +167,19 @@ def dfn_denoise(src: Path, tmp: Path):
     env = {**os.environ,
            "OMP_NUM_THREADS": str(ARGS.threads),
            "XDG_CACHE_HOME": str(PROJECT_DIR / "models" / "dfn-cache")}
-    subprocess.run([str(dfn), str(in48), "-o", str(tmp)], check=True, env=env,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     out48 = tmp / "dfn_in_DeepFilterNet3.wav"
+    if use_mlx:
+        try:
+            subprocess.run([str(mlx_py), str(PROJECT_DIR / "mlx_runner.py"), "dfn", str(in48), str(out48)],
+                           check=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception as e:
+            print(f"note: mlx DeepFilterNet failed ({e}), using torch", flush=True)
+            use_mlx = False
+    if not use_mlx:
+        if not dfn.exists():
+            return None
+        subprocess.run([str(dfn), str(in48), "-o", str(tmp)], check=True, env=env,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     out44 = tmp / "dfn_44.wav"
     run_ffmpeg(["-i", str(out48), "-af", "volume=2.0", "-ac", "1", "-ar", "44100", str(out44)])
     return out44
@@ -177,7 +192,11 @@ def clarity_stage(tmp: Path):
     import subprocess
 
     runner_py = PROJECT_DIR / ".venv-cv" / "bin" / "python"
-    if not runner_py.exists():
+    runner = [str(runner_py), str(PROJECT_DIR / "cv_runner.py")]
+    mlx_py = PROJECT_DIR / ".venv-mlx" / "bin" / "python"
+    if ARGS.engine == "mlx" and mlx_py.exists():
+        runner = [str(mlx_py), str(PROJECT_DIR / "mlx_runner.py"), "clarity"]
+    elif not runner_py.exists():
         print("note: .venv-cv missing, skipping clarity front-end (rerun setup.sh)", flush=True)
         return None
     in48 = tmp / "clarity_in.wav"
@@ -187,9 +206,9 @@ def clarity_stage(tmp: Path):
     # -6 dB headroom: models can emit peaks above full scale
     run_ffmpeg([*args, "-af", "volume=0.5", "-ac", "1", "-ar", "48000", str(in48)])
     out = tmp / "clarity_out.wav"
-    print("clarity front-end (MossFormer2) ...", flush=True)
+    print(f"clarity front-end (MossFormer2, {ARGS.engine}) ...", flush=True)
     try:
-        subprocess.run([str(runner_py), str(PROJECT_DIR / "cv_runner.py"), str(in48), str(out)],
+        subprocess.run([*runner, str(in48), str(out)],
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception as e:
         print(f"clarity front-end unavailable ({e}), continuing without it", flush=True)
