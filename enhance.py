@@ -222,7 +222,10 @@ def try_gpu_model(decoded: Path, tmp: Path, args):
     import subprocess
 
     runner_py = PROJECT_DIR / ".venv-gpu" / "bin" / "python"
-    if args.device == "cpu" or sys.platform != "darwin" or not runner_py.exists():
+    # The runner only implements the full enhancer; --denoise-only (the light
+    # UNet denoiser, fast on CPU) goes through run_model instead.
+    if (args.device == "cpu" or args.denoise_only or sys.platform != "darwin"
+            or not runner_py.exists()):
         return None
     out = tmp / "gpu_out.wav"
     cmd = [str(runner_py), str(PROJECT_DIR / "gpu_runner.py"), str(decoded), str(out),
@@ -265,10 +268,13 @@ def run_model(dwav, sr, args):
     from torchaudio.functional import resample
 
     torch.set_num_threads(args.threads)
+    # This is the CPU path (the GPU path is try_gpu_model). args.device may be
+    # "auto" or "gpu" when we land here as the fallback, and torch rejects both.
+    device = "cpu"
 
-    print(f"loading model (device={args.device}, threads={args.threads}) ...", flush=True)
+    print(f"loading model (device={device}, threads={args.threads}) ...", flush=True)
     t0 = time.time()
-    enhancer = load_enhancer(RUN_DIR, args.device)
+    enhancer = load_enhancer(RUN_DIR, device)
     if args.denoise_only:
         model = enhancer.denoiser
     else:
@@ -292,7 +298,7 @@ def run_model(dwav, sr, args):
     chunks = []
     t0 = time.time()
     for i, start in enumerate(starts, 1):
-        chunks.append(inference_chunk(model, dwav[start : start + chunk_length], sr, args.device))
+        chunks.append(inference_chunk(model, dwav[start : start + chunk_length], sr, device))
         gc.collect()
         elapsed = time.time() - t0
         eta = elapsed / i * (total - i)
