@@ -1,9 +1,9 @@
 #!/usr/bin/env python
 """Clarity front-end runner: ClearerVoice MossFormer2_SE_48K.
 
-Executed by enhance.py as a subprocess using .venv-cv; never imported by the
-main pipeline. Cleans the recording before re-synthesis, which measurably
-improves word intelligibility of the final output (won the blind A/B).
+Executed by enhance.py as a subprocess (fresh process per run, so the model's
+memory is released when it exits). Removes noise and reverb before the
+DeepFilterNet stage; measurably improves word intelligibility.
 
 Safety pattern (learned the hard way): give the model -6 dB input headroom,
 capture its output array directly instead of trusting its 16-bit writer, and

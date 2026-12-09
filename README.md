@@ -15,25 +15,25 @@ sending their voice to a server.
 
 ## What it does
 
-"Studio quality" is two problems, and this pipeline solves both:
+CrispVoice cleans the voice and leaves it human. Nothing is generated or
+re-synthesized:
 
-1. **Clarity front-end** - a speech-enhancement transformer
+1. **Clarity** - a speech-enhancement transformer
    ([ClearerVoice](https://github.com/modelscope/ClearerVoice-Studio)
-   MossFormer2) pre-cleans the recording. Feeding the re-synthesis a clean
-   input measurably improves word intelligibility of the final output.
-2. **Restoration** - a generative model ([Resemble
-   Enhance](https://github.com/resemble-ai/resemble-enhance), MIT)
-   re-synthesizes the voice at 44.1 kHz, adding back the bandwidth and body a
-   cheap microphone never captured.
-3. **Texture blend** - 25% of a
-   [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet)-denoised copy is
-   mixed back in. Re-synthesis alone sounds subtly synthetic; the blend
-   restores natural transients, breaths, and room decay. This stage came out
-   of blind A/B testing against a commercial reference and moved the quality
-   from "processed" to "studio."
-4. **Mastering** - a broadcast-style ffmpeg chain: chest warmth, articulation
+   MossFormer2_SE_48K) removes background noise and room reverb and sharpens
+   the words.
+2. **Denoise** - [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet)
+   takes out what is left with phase-preserving filtering, so transients,
+   breaths and the natural grain of the voice survive.
+3. **Mastering** - a broadcast-style ffmpeg chain: chest warmth, articulation
    and air EQ, de-essing, gentle 2:1 compression, and EBU R128 loudness
    normalization to -19 LUFS.
+
+Earlier versions also re-synthesized the voice with a generative model
+(Resemble Enhance) to add back bandwidth a cheap microphone never captured.
+In blind listening it left a subtle robotic quality a human could pick out,
+so it was removed in December 2026: a podcast voice has to sound like a
+person first.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full technical breakdown,
 including how the mastering EQ was fitted band-by-band against a commercial
@@ -53,14 +53,14 @@ Three short clips, before and after (or use the players on the
 ## Quickstart
 
 Requires [mise](https://mise.jdx.dev) and curl. Tested on macOS
-(Apple Silicon); Linux x86_64 should work. ~9 GB disk total (four model
-environments; everything except the shared mise interpreter lives inside
-this folder and uninstalls with it).
+(Apple Silicon); Linux x86_64 should work. ~2 GB disk total (two model
+environments plus weights; everything except the shared mise interpreter
+lives inside this folder and uninstalls with it).
 
 ```sh
 git clone https://github.com/Francium-Tech/CrispVoice.git
 cd CrispVoice
-./setup.sh                    # one-time: mise toolchain + PyTorch + model weights
+./setup.sh                    # one-time: mise toolchain + PyTorch + models
 ./enhance recording.mp3       # writes recording_studio.mp3
 ```
 
@@ -69,18 +69,11 @@ More options:
 ```sh
 ./enhance in.mp3 out.wav          # output format follows the extension; use .wav for lossless
 ./enhance in.mp3 --preview 30     # quick sample: process only the first 30 seconds
-./enhance in.mp3 --nfe 32         # ~2x faster, slightly lower quality (default 64)
-./enhance in.mp3 --blend 0.4      # more natural texture (default 0.25)
 ./enhance in.mp3 --preset natural # lighter compression, more dynamics
-./enhance in.mp3 --device cpu     # skip the Apple GPU fast path (auto by default)
-./enhance in.mp3 --no-clarity     # skip the ClearerVoice pre-clean stage
-./enhance in.mp3 --engine mlx     # experimental: clarity + blend stages on native MLX (Apple GPU)
-./enhance in.mp3 --denoise-only   # cleanup without generative re-synthesis
+./enhance in.mp3 --no-clarity     # DeepFilterNet denoise only
 ./enhance in.mp3 --threads 2      # use even less CPU
 ./enhance in.mp3 --no-master      # skip the mastering chain
 ```
-
-Progress, ETA, and memory usage are printed for every chunk.
 
 ## Design principles
 
@@ -88,15 +81,9 @@ Progress, ETA, and memory usage are printed for every chunk.
 - **Self-contained.** PyTorch, model weights, and even the ffmpeg binary all
   live inside the project folder. `./uninstall.sh` removes every trace in
   one go.
-- **Never hog the machine.** On Apple Silicon the heavy model stage runs on
-  the GPU by default, but only inside an isolated subprocess with hard
-  memory caps: the GPU shares unified memory with macOS, and an uncapped
-  PyTorch MPS run once froze the development machine. If the GPU run fails
-  for any reason, that subprocess dies and the stage falls back to CPU.
-  Everything else runs on CPU with half the cores, at low process priority,
-  with memory bounded by 10-second chunks. An 8-minute recording takes
-  roughly 5 minutes; pure CPU (`--device cpu`) is roughly 2.5x real time
-  (~20 minutes for the same file).
+- **Never hog the machine.** Both models run on CPU with half the cores, at
+  low process priority, each in its own short-lived subprocess so its memory
+  is released as soon as the stage ends.
 - **Every runtime comes from mise.** See the toolchain policy below.
 
 ## Toolchain policy: mise only
@@ -110,7 +97,7 @@ pinned in [`mise.toml`](mise.toml). This is a hard rule, not a preference:
   `UV_PYTHON_DOWNLOADS=never`, and `setup.sh` builds every venv on
   `$(mise which python)`.
 - Never `pip install` into a system or Homebrew Python. Packages live only in
-  the project venvs (`.venv`, `.venv-cv`, `.venv-dfn`, `.venv-gpu`), which
+  the project venvs (`.venv` and `.venv-dfn`), which
   `setup.sh` creates on mise's Python.
 - To change a version, edit `mise.toml`, delete the `.venv*` folders, and
   rerun `./setup.sh`. Python stays on 3.11 while the DeepFilterNet env pins
@@ -118,8 +105,12 @@ pinned in [`mise.toml`](mise.toml). This is a hard rule, not a preference:
 
 ## Credits
 
-- [Resemble AI](https://github.com/resemble-ai/resemble-enhance) for the
-  MIT-licensed enhancement model that does the heavy lifting.
+- [ClearerVoice-Studio](https://github.com/modelscope/ClearerVoice-Studio)
+  for the MossFormer2 speech-enhancement model.
+- [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) for the
+  phase-preserving denoiser.
+- [Resemble AI](https://github.com/resemble-ai/resemble-enhance), whose
+  enhancement model powered CrispVoice through 2026.
 - [cleanvoice.ai](https://cleanvoice.ai/) for the inspiration and the
   quality bar to chase.
 - [FFmpeg](https://ffmpeg.org/) for decoding, mastering, and encoding.
@@ -130,6 +121,5 @@ CrispVoice is an open source project by [Francium Tech](https://francium.tech).
 
 ## License
 
-MIT. Model weights are downloaded separately from
-[ResembleAI/resemble-enhance](https://huggingface.co/ResembleAI/resemble-enhance)
-(also MIT) and are not part of this repository.
+MIT. Model weights are downloaded from their own projects at setup or first
+run and are not part of this repository.

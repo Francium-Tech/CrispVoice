@@ -19,8 +19,8 @@ esac
 
 # Drop the cached wheels uv downloaded for this project (torch etc., ~1 GB)
 if command -v mise >/dev/null 2>&1; then
-    mise exec -C "$DIR" -- uv cache clean torch torchaudio torchvision resemble-enhance librosa \
-        matplotlib pandas imageio-ffmpeg numpy scipy 2>/dev/null || true
+    mise exec -C "$DIR" -- uv cache clean torch torchaudio clearvoice deepfilternet librosa \
+        imageio-ffmpeg numpy scipy 2>/dev/null || true
 fi
 
 # DeepFilterNet may have cached its model in the user cache dir during
