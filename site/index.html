@@ -402,8 +402,8 @@ footer a:hover { color: var(--text); }
 
   <div class="studio reveal d1" id="studio">
     <div class="voices" role="tablist" aria-label="Demo recordings">
-      <button class="voice" role="tab" aria-selected="true" data-i="0"><b>Interview</b><span>room noise</span></button>
-      <button class="voice" role="tab" aria-selected="false" data-i="1"><b>Broadcast</b><span>compressed audio</span></button>
+      <button class="voice" role="tab" aria-selected="true" data-i="0"><b>Broadcast</b><span>compressed audio</span></button>
+      <button class="voice" role="tab" aria-selected="false" data-i="1"><b>Interview</b><span>room noise</span></button>
       <button class="voice" role="tab" aria-selected="false" data-i="2"><b>Voice memo</b><span>mild background noise</span></button>
     </div>
     <div class="deck">
@@ -412,8 +412,8 @@ footer a:hover { color: var(--text); }
         <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4.5" width="4" height="15" rx="1.4" fill="currentColor"/><rect x="14" y="4.5" width="4" height="15" rx="1.4" fill="currentColor"/></svg>
       </button>
       <div class="now" style="text-align:left">
-        <h3 id="vtitle">Interview</h3>
-        <p id="vmeta">Room noise &middot; 0:14</p>
+        <h3 id="vtitle">Broadcast</h3>
+        <p id="vmeta">Compressed audio &middot; 0:20</p>
       </div>
       <div class="ab" role="group" aria-label="Version">
         <span class="thumb" aria-hidden="true"></span>
@@ -426,11 +426,11 @@ footer a:hover { color: var(--text); }
       <span class="cursor" id="cursor"></span>
     </div>
     <div class="readout">
-      <span class="time" id="time">0:00 / 0:14</span>
+      <span class="time" id="time">0:00 / 0:20</span>
       <span class="gap" title="Measured from these clips: loud speech level minus the quietest background level">
         <span>Speech above background</span>
-        <span class="m"><i id="gB"></i><b id="gBv">8 dB</b></span>
-        <span class="m a"><i id="gA"></i><b id="gAv">22 dB</b></span>
+        <span class="m"><i id="gB"></i><b id="gBv">12 dB</b></span>
+        <span class="m a"><i id="gA"></i><b id="gAv">20 dB</b></span>
       </span>
     </div>
   </div>
@@ -823,8 +823,8 @@ function fit(canvas) {
 /* studio player */
 (function () {
   const VOICES = [
-    { title: "Interview", meta: "Room noise", b: "a0", a: "a1", pb: PEAKS.c0, pa: PEAKS.c1 },
     { title: "Broadcast", meta: "Compressed audio", b: "a2", a: "a3", pb: PEAKS.c2, pa: PEAKS.c3 },
+    { title: "Interview", meta: "Room noise", b: "a0", a: "a1", pb: PEAKS.c0, pa: PEAKS.c1 },
     { title: "Voice memo", meta: "Mild background noise", b: "a4", a: "a5", pb: PEAKS.c4, pa: PEAKS.c5 },
   ];
   const studio = document.getElementById("studio"), canvas = document.getElementById("wavec"), ctx = canvas.getContext("2d");
