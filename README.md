@@ -3,6 +3,7 @@
 **Studio-quality voice enhancement that never uploads your voice.**
 
 Live demo with before/after audio: [crispvoice.francium.tech](https://crispvoice.francium.tech)
+(a single self-contained page, kept in [`site/`](site/index.html))
 
 Take any voice recording - a phone memo, a laptop-mic capture, a noisy call -
 and get back clean, full-bodied, podcast-ready audio. Runs 100% locally:
@@ -47,8 +48,8 @@ Three short clips, before and after (or use the players on the
 
 | Voice | Before | After |
 |---|---|---|
-| Interview, room noise | [demo/noise.m4a](demo/noise.m4a) | [demo/crispvoice.mp3](demo/crispvoice.mp3) |
 | Broadcast clip, compressed | [demo/woman.m4a](demo/woman.m4a) | [demo/woman_crispvoice.mp3](demo/woman_crispvoice.mp3) |
+| Interview, room noise | [demo/noise.m4a](demo/noise.m4a) | [demo/crispvoice.mp3](demo/crispvoice.mp3) |
 | Casual memo, mild background noise | [demo/umm.m4a](demo/umm.m4a) | [demo/umm_crispvoice.mp3](demo/umm_crispvoice.mp3) |
 
 ## Quickstart
@@ -77,7 +78,7 @@ More options:
 ```
 
 Each stage shows a progress bar with time left. A 20-minute recording takes
-about 2 minutes on an Apple M5.
+about a minute and a half on an Apple M5, roughly 14x faster than real time.
 
 ## Design principles
 
@@ -86,8 +87,10 @@ about 2 minutes on an Apple M5.
 - **Self-contained.** PyTorch, model weights, and even the ffmpeg binary all
   live inside the project folder; the mise-managed tools (Python, uv,
   `deep-filter`) are shared. `./uninstall.sh` removes the project in one go.
-- **Fast by default.** The clarity model runs on the Apple GPU, DeepFilterNet
-  runs as a native Rust binary with constant memory, and nothing is
+- **Fast by default.** The clarity model runs on the Apple GPU, sending 16 of
+  its 4-second windows through the model per call (bit-identical output,
+  ~1.3x faster), DeepFilterNet runs as a native Rust binary with constant
+  memory, and nothing is
   throttled: normal priority, all cores available. Each model runs in its own
   short-lived subprocess, so its memory is released as soon as the stage
   ends.
