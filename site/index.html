@@ -229,6 +229,39 @@ kbd { font: 600 11px var(--mono); color: var(--muted); padding: 2px 6px; border-
   letter-spacing: -.02em; color: var(--muted); }
 .pull em { font-style: normal; color: var(--text); }
 
+/* speed */
+.term { margin-top: 64px; border-radius: 20px; background: #0c0d0f; overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--hairline), 0 40px 80px -40px rgba(0,0,0,.9); }
+.term-top { display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid var(--hairline); }
+.term-top i { width: 11px; height: 11px; border-radius: 50%; background: #2a2c31; }
+.term-top span { margin-left: auto; color: var(--faint); font-size: 12px; font-weight: 600; letter-spacing: .04em; }
+.term pre { margin: 0; padding: 22px 24px 26px; min-height: 236px; font: 13.5px/1.75 var(--mono); color: #cfccc6;
+  white-space: pre; overflow-x: auto; }
+.term .p { color: var(--accent); }
+.term .ok { color: var(--accent); }
+.term .dim { color: var(--faint); }
+.term .hl { color: var(--cream); }
+.term .caret { display: inline-block; width: .6em; height: 1.15em; vertical-align: -.2em; background: var(--accent);
+  animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.feats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-top: 16px; }
+.feat { border-radius: 22px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--hairline); padding: 28px 30px 30px; }
+.feat .big { font: 700 44px/1 var(--display); letter-spacing: -.04em; margin-bottom: 18px;
+  background: linear-gradient(180deg, var(--cream), var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.feat .big small { font-size: 18px; letter-spacing: -.01em; margin-left: 6px; }
+.feat p { margin: 10px 0 0; color: var(--muted); font-size: 16px; }
+.left-out { margin-top: 56px; padding-top: 28px; border-top: 1px solid var(--hairline); display: grid;
+  grid-template-columns: 1fr 1fr 1fr; gap: 32px; }
+.left-out h4 { grid-column: 1 / -1; margin: 0 0 -12px; color: var(--muted); font-size: 13px; font-weight: 600;
+  letter-spacing: .06em; text-transform: uppercase; }
+.left-out div b { display: block; font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.left-out div span { display: block; margin-top: 6px; color: var(--muted); font-size: 15px; }
+.left-out div em { font-style: normal; color: var(--faint); text-decoration: line-through; text-decoration-color: rgba(232,161,93,.6); }
+#speedBars .bar-row { grid-template-columns: 230px 1fr 96px; }
+#speedBars .score { white-space: nowrap; }
+.rule { margin: 40px 0 0; font: 600 clamp(20px, 2.4vw, 26px)/1.35 var(--display); letter-spacing: -.02em; color: var(--muted); }
+.rule em { font-style: normal; color: var(--text); }
+
 /* why */
 .split { display: grid; grid-template-columns: 1.05fr 1fr; gap: 64px; align-items: start; margin-top: 56px; }
 .prose p { margin: 0 0 18px; color: var(--muted); font-size: 18px; line-height: 1.6; }
@@ -317,6 +350,12 @@ footer a:hover { color: var(--text); }
   .chain { width: 760px; }
   .diagram figcaption i { width: 120px; }
   .diagram figcaption { position: sticky; left: 0; width: calc(100vw - 40px); }
+  .feats { grid-template-columns: 1fr; }
+  #speedBars .bar-row { grid-template-columns: 1fr auto; }
+  .left-out { grid-template-columns: 1fr; gap: 20px; }
+  .term pre { font-size: 11.5px; padding: 18px; min-height: 200px; white-space: pre-wrap; }
+  .term-top span { font-size: 11px; }
+  .feat { padding: 24px; }
   .lesson { padding: 22px; grid-template-columns: 1fr; gap: 12px; }
   .row-i { grid-template-columns: 1fr; }
   .flow-key { font-size: 12px; }
@@ -356,6 +395,7 @@ footer a:hover { color: var(--text); }
   <div class="bar-links">
     <a href="#listen">Listen</a>
     <a href="#how">How it works</a>
+    <a href="#speed">Speed</a>
     <a href="https://github.com/Francium-Tech/CrispVoice">GitHub</a>
     <a class="pill" href="#start">Get it</a>
   </div>
@@ -532,6 +572,40 @@ footer a:hover { color: var(--text); }
   <p class="pull reveal">Modules 02 and 03 are where a voice memo becomes studio. <em>By removing, never by rebuilding.</em></p>
 </section>
 
+<section id="speed">
+  <div class="reveal">
+    <p class="eyebrow">Speed</p>
+    <h2>Twenty minutes in.<br>About ninety seconds out.</h2>
+    <p class="sub">On an Apple M5, roughly fourteen times faster than real time. Every speedup had to pass one test first: the audio stays the same.</p>
+  </div>
+
+  <div class="term reveal d1" aria-label="A replay of CrispVoice processing a 20-minute recording">
+    <div class="term-top"><i></i><i></i><i></i><span>20-minute recording &middot; Apple M5 &middot; replayed at 10&times;</span></div>
+    <pre id="termOut" aria-hidden="true"></pre>
+  </div>
+
+  <div class="bars reveal d1" id="speedBars" style="margin-top:56px">
+    <div class="bar-row low"><div class="what">First version<small>Generative re-synthesis</small></div><div class="track"><div class="fill" data-w="100"></div></div><div class="score">10+ min</div></div>
+    <div class="bar-row"><div class="what">Clean-only pipeline<small>Two models, nothing generated</small></div><div class="track"><div class="fill" data-w="19"></div></div><div class="score">~2 min</div></div>
+    <div class="bar-row top"><div class="what">Today<small>Batched GPU, Rust denoise</small></div><div class="track"><div class="fill" data-w="14"></div></div><div class="score">~1.5 min</div></div>
+  </div>
+
+  <div class="feats" style="margin-top:56px">
+    <div class="feat reveal"><div class="big">16<small>windows per call</small></div><h3>Clarity, batched on the GPU.</h3><p>MossFormer2 runs on the Apple GPU. Its 4-second windows are independent, so they go through the model sixteen at a time instead of one by one. About 1.3&times; faster, and the output is bit-identical.</p></div>
+    <div class="feat reveal d1"><div class="big">34.8 s<small>vs 65.7 s</small></div><h3>Denoise in native Rust.</h3><p>DeepFilterNet's official Rust build streams frame by frame with constant memory, so it stays fast on long files. Twenty minutes of audio in 34.8 seconds, and a blind A/B judged it identical by ear.</p></div>
+    <div class="feat reveal"><div class="big">All<small>cores, by default</small></div><h3>The whole machine.</h3><p>Normal priority, nothing throttled. Each model runs in its own short-lived process, so its memory is released the moment its stage ends. <code>--threads</code> is there if you want some back.</p></div>
+    <div class="feat reveal d1"><div class="big">0<small>samples changed</small></div><h3>Progress that changes nothing.</h3><p>A bar for every stage, with time left. Clarity and master count real work; denoise is timed on two short slices and marked <code>~</code>. Output is byte-identical with or without the bars.</p></div>
+  </div>
+
+  <div class="left-out reveal">
+    <h4>Tried, measured, left out</h4>
+    <div><b><em>Half-precision maths</em></b><span>1.2&times; faster, but it changed the sound.</span></div>
+    <div><b><em>An MLX port of the model</em></b><span>1.35&times; faster, but its output drifted from the original.</span></div>
+    <div><b><em>A newer voice isolator</em></b><span>No audible gain, and about 11&times; slower.</span></div>
+  </div>
+  <p class="rule reveal">Faster only counts if it sounds the same. <em>Everything that shipped is bit-identical, or blind-tested identical by ear.</em></p>
+</section>
+
 <section id="why">
   <div class="reveal">
     <p class="eyebrow">Why it sounds like you</p>
@@ -644,8 +718,8 @@ for (const el of document.querySelectorAll(".count")) {
 }
 
 /* tuning bars */
-onReveal(document.getElementById("bars"), () => {
-  document.querySelectorAll("#bars .fill").forEach((f, i) => setTimeout(() => f.style.width = f.dataset.w + "%", reduced ? 0 : i * 120));
+for (const bars of document.querySelectorAll(".bars")) onReveal(bars, () => {
+  bars.querySelectorAll(".fill").forEach((f, i) => setTimeout(() => f.style.width = f.dataset.w + "%", reduced ? 0 : i * 120));
 });
 
 /* copy */
@@ -818,6 +892,60 @@ function fit(canvas) {
   if ("IntersectionObserver" in window) new IntersectionObserver(es => visible = es[0].isIntersecting).observe(c);
   addEventListener("resize", draw);
   if (reduced) draw(); else loop();
+})();
+
+/* speed: replay a 20-minute run in the real progress format */
+(function () {
+  const pre = document.getElementById("termOut");
+  if (!pre) return;
+  const STAGES = [
+    { label: "clarity", secs: 37, note: "(MossFormer2)", est: false },
+    { label: "denoise", secs: 35, note: "(DeepFilterNet3, Rust)", est: true },
+    { label: "master",  secs: 15, note: "(EQ, compression, -19 LUFS, encode)", est: false },
+  ];
+  const SPEED = 10, HOLD = 3.5;
+  const total = STAGES.reduce((a, s) => a + s.secs, 0);
+  const fmt = (s) => { s = Math.floor(s); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  const pad = (s, n) => s + " ".repeat(Math.max(0, n - s.length));
+  const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  function render(t) {
+    const small = innerWidth < 600, W = small ? 10 : 28;
+    let out = '<span class="p">$</span> ./enhance episode.mp3\n<span class="dim">input: episode.mp3</span>\n';
+    let acc = 0;
+    for (const s of STAGES) {
+      if (t < acc) break;
+      const el = Math.min(s.secs, t - acc);
+      if (el >= s.secs) {
+        out += pad(s.label, 9) + ' <span class="ok">done in ' + fmt(s.secs) + "</span>  " + '<span class="dim">' + esc(s.note) + "</span>\n";
+      } else {
+        const frac = el / s.secs, fill = Math.floor(frac * W), m = s.est ? "~" : "";
+        const left = frac > .02 ? m + fmt(el / frac - el) + " left" : "";
+        out += pad(s.label, 9) + " [" + '<span class="hl">' + "#".repeat(fill) + "</span>" + '<span class="dim">' + "-".repeat(W - fill) + "</span>] " +
+               m + String(Math.floor(frac * 100)).padStart(3) + "%  " + (small ? "" : fmt(el) + " elapsed  ") + left + "\n";
+      }
+      acc += s.secs;
+    }
+    if (t >= total) out += '<span class="hl">wrote: episode_studio.mp3  (20:00 of audio in ' + fmt(total) + ")</span>\n";
+    out += '<span class="p">$</span> <span class="caret"></span>';
+    pre.innerHTML = out;
+  }
+  let t0 = null, visible = false;
+  if (reduced) { render(total); return; }
+  function tick(now) {
+    if (visible) {
+      if (t0 === null) t0 = now;
+      const t = (now - t0) / 1000 * SPEED;
+      render(Math.min(t, total));
+      if (t > total + HOLD * SPEED) t0 = now;
+    }
+    requestAnimationFrame(tick);
+  }
+  render(0);
+  if ("IntersectionObserver" in window) new IntersectionObserver(es => {
+    const v = es[0].isIntersecting; if (v && !visible) t0 = null; visible = v;
+  }, { threshold: .3 }).observe(pre);
+  else visible = true;
+  requestAnimationFrame(tick);
 })();
 
 /* studio player */
