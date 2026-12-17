@@ -25,6 +25,7 @@ Usage:
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -77,6 +78,8 @@ def parse_args():
     parser.add_argument("--no-clarity", action="store_true",
                         help="skip the MossFormer2 clarity stage (DeepFilterNet denoise only)")
     parser.add_argument("--no-master", action="store_true", help="skip EQ/compression/loudness mastering")
+    parser.add_argument("--no-level", action="store_true",
+                        help="skip the leveler that lifts phrases spoken more quietly than the rest")
     parser.add_argument("--preset", default="podcast", choices=sorted(MASTER_PRESETS),
                         help="mastering flavor, both -19 LUFS: 'podcast' (default, produced) or "
                              "'natural' (lighter compression, more dynamics)")
@@ -272,6 +275,27 @@ def encode_output(src: Path, dst: Path, master: bool, preset: str = "podcast",
     run_ffmpeg([*args, str(dst)], total_seconds, bar)
 
 
+def master_compressor(preset):
+    """(threshold dB, ratio, attack s, release s) of a preset's acompressor."""
+    m = re.search(r"acompressor=threshold=(-?[\d.]+)dB:ratio=([\d.]+):attack=([\d.]+):release=([\d.]+)",
+                  MASTER_PRESETS[preset])
+    thr, ratio, attack, release = (float(v) for v in m.groups())
+    return thr, ratio, attack / 1000, release / 1000
+
+
+def level_stage(audio, sr, preset):
+    """Lift phrases spoken more quietly than the rest (see leveler.py)."""
+    import leveler
+    bar = Bar("level")
+    bar.update(0, 1)
+    audio, g = leveler.level(audio, sr, master_compressor(preset) if preset else None)
+    lifted = float((g > 0.5).mean()) * 100
+    bar.update(1, 1)
+    bar.finish(f"(lifted quiet passages, {lifted:.0f}% of the recording)" if lifted >= 1
+               else "(already even, nothing to lift)")
+    return audio
+
+
 def main():
     args = ARGS
     if not args.input.exists():
@@ -294,9 +318,12 @@ def main():
             src, preview = clarity_stage(tmp), None  # already trimmed
         cleaned = deepfilter_stage(src, tmp, preview)
 
+        audio, sr = sf.read(cleaned, dtype="float32")
+        if not args.no_level:
+            audio = level_stage(audio, sr, None if args.no_master else args.preset)
+
         # Models can emit peaks above digital full scale; without this,
         # 16-bit/lossy encoding hard-clips them into audible crackle.
-        audio, sr = sf.read(cleaned, dtype="float32")
         peak = float(np.abs(audio).max()) if audio.size else 0.0
         if peak > 0.98:
             audio = audio * (0.98 / peak)

@@ -38,6 +38,7 @@ environment (`.venv-dfn`, torch 2.1.2).
 | Main env | `.venv`: torch 2.15, clearvoice 0.1.2, soundfile, imageio-ffmpeg | Runs `enhance.py` and, as a subprocess, `cv_runner.py`. `setup.sh` links `deep-filter` into `.venv/bin` |
 | Clarity | ClearerVoice MossFormer2_SE_48K (Apache-2.0) | Transformer speech enhancement: removes noise and reverb, sharpens words. Checkpoint (~211 MB) in `models/clearvoice/`, fetched by `setup.sh` so runs never touch the network |
 | Denoise | DeepFilterNet3 (MIT / Apache-2.0), official Rust build `deep-filter` 0.5.6, installed by mise (`mise.toml`) | Phase-preserving deep filtering; keeps transients, breaths and room decay. Run with `-D` (delay compensation) and otherwise default settings. Streams with constant memory, ~29 ms per audio second on an M5 at any length |
+| Leveler | `leveler.py`, numpy only | Lifts phrases spoken more quietly than the rest toward the speaker's typical level, accounting for the master's compressor. No model, no randomness; about 1 s per 20 minutes of audio. See [The leveler](#the-leveler) |
 | Audio I/O + DSP | ffmpeg (bundled via imageio-ffmpeg) | Decode any input format, resample, apply the mastering filter chain, encode output. soundfile handles wav at the Python boundary |
 | Entry point | `./enhance` -> `enhance.py` | Shell wrapper runs the project Python at normal priority |
 
@@ -50,7 +51,8 @@ flowchart TD
     CL --> P2["ffmpeg: 48 kHz, -6 dB headroom"]
     P2 --> D["DeepFilterNet3<br/>phase-preserving denoise<br/>(deep-filter, Rust)"]
     D --> P3["ffmpeg: undo headroom, 44.1 kHz"]
-    P3 --> K["peak normalize to 0.98<br/>(prevents hard clipping)"]
+    P3 --> L["leveler (leveler.py)<br/>lift quiet phrases"]
+    L --> K["peak normalize to 0.98<br/>(prevents hard clipping)"]
     K --> F["mastering chain (ffmpeg)"]
     F --> G["encode output<br/>mp3 (default) / wav / m4a"]
 
@@ -103,6 +105,38 @@ predictors as sanity checks). Hard-won lessons:
    MossFormer2 + DeepFilterNet. It also ran ~11x slower on an M5 GPU
    (0.44 s per audio second against 0.04 s), so MossFormer2 stays.
 
+## The leveler
+
+People drop their voice: an aside, the end of a thought, turning away from
+the mic. The leveler lifts those passages back toward the speaker's typical
+level, the way an engineer rides a fader. It runs on the cleaned audio,
+between denoise and the master, so it never lifts background noise.
+
+- **Phrases, not syllables.** Speech is split into phrases at pauses. Each
+  phrase's level is measured over a 2 s window that never reaches past the
+  phrase, so a quiet phrase is not averaged with the louder speech around it
+  and natural intonation inside a sentence is left alone.
+- **Only up, only speech.** The typical level is the median over all
+  phrases. Phrases within 1.5 dB of it are untouched; quieter ones are lifted
+  fully, at most +10 dB as heard. Louder speech is never turned down.
+- **Not breaths.** Sounds under 0.6 s of speech (breaths, "umm", clicks) get
+  no boost of their own. Gain changes glide inside pauses and return to 0 dB
+  after 1.2 s of silence, so nothing pumps.
+- **It accounts for the master.** The master's 2:1 compressor halves any
+  level difference above its threshold, so a plain boost before it is half
+  undone: the first lab version lifted a passage by 8.7 dB and only ~2 dB
+  reached the final file. The leveler therefore predicts the compressor per
+  10 ms frame (same threshold, ratio, attack, release and knee as the chosen
+  preset) and tops the boost up until the predicted result is level.
+
+Rendering the real master to check each round would be more exact, but costs a
+full master pass per round: 40-75 s more on a 20-minute file. Predicting it
+costs about 1.3 s and gets 75-90% of the same lift (Times Square demo: a
+passage 4.5 dB below the speaker's level ends 2.1 dB below, against 1.9 dB
+with rendering). Speech that is already even is left alone (the broadcast and
+interview clips get no audible change). `--no-level` skips the stage, and the
+output is then byte-identical to the pipeline without it.
+
 ## Progress reporting
 
 Each stage draws a progress bar. Rule: **progress must never change
@@ -117,6 +151,7 @@ processing.**
   second on 5 minutes of audio. The bar never claims 100% until the real run
   has finished. Splitting the file for exact progress would change the
   output, so it is not done.
+- Level: a single step; it finishes in about a second even on long files.
 - Master: ffmpeg's own `-progress` report (encoded time so far) drives an
   exact bar. Encodes are byte-identical with and without it.
 
@@ -153,7 +188,8 @@ Speed wins by default; `--threads` is the opt-out.
 
 ```
 enhance            launcher (project venv)
-enhance.py         pipeline: clarity -> DeepFilterNet3 -> peak safety -> master -> encode
+enhance.py         pipeline: clarity -> DeepFilterNet3 -> leveler -> peak safety -> master -> encode
+leveler.py         phrase leveler: lifts quiet passages (numpy, predicts the master's compressor)
 cv_runner.py       ClearerVoice MossFormer2 runner (subprocess, exact progress)
 setup.sh           installs the mise toolchain, builds .venv, links deep-filter
 uninstall.sh       deletes the entire project + prunes uv wheel cache

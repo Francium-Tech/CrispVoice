@@ -27,7 +27,11 @@ re-synthesized:
    run as its official native Rust build, takes out what is left with
    phase-preserving filtering, so transients, breaths and the natural grain
    of the voice survive.
-3. **Mastering** - a broadcast-style ffmpeg chain: chest warmth, articulation
+3. **Leveling** - phrases spoken more quietly than the rest (an aside, the
+   end of a thought, turning away from the mic) are lifted back toward the
+   speaker's typical level. Only quiet speech is raised, never noise,
+   breaths or silence, and louder speech is never turned down.
+4. **Mastering** - a broadcast-style ffmpeg chain: chest warmth, articulation
    and air EQ, de-essing, gentle 2:1 compression, and EBU R128 loudness
    normalization to -19 LUFS.
 
@@ -74,6 +78,7 @@ More options:
 ./enhance in.mp3 --preset natural # lighter compression, more dynamics
 ./enhance in.mp3 --no-clarity     # DeepFilterNet denoise only
 ./enhance in.mp3 --threads 4      # cap the clarity model's CPU threads (default: all cores)
+./enhance in.mp3 --no-level       # skip the leveler (keep the speaker's level changes as recorded)
 ./enhance in.mp3 --no-master      # skip the mastering chain
 ```
 
