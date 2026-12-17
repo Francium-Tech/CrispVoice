@@ -18,8 +18,8 @@ samples/
 *.aac
 *.flac
 *.aiff
-!demo/noise.m4a
-!demo/crispvoice.mp3
+!demo/timessquare.mp3
+!demo/timessquare_crispvoice.mp3
 !demo/woman.m4a
 !demo/woman_crispvoice.mp3
 !demo/umm.m4a
